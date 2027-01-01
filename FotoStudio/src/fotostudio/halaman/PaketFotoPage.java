@@ -86,7 +86,7 @@ public class PaketFotoPage extends JFrame {
 
         header.add(CardPaket.createLogoBadge(), BorderLayout.WEST);
 
-        JPanel headerActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 0));
+        JPanel headerActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         headerActions.setOpaque(false);
 
         lblStatus = new JLabel("Memuat paket...");
@@ -94,13 +94,23 @@ public class PaketFotoPage extends JFrame {
         lblStatus.setForeground(CardPaket.COLOR_MUTED_TEXT);
 
         btnRefresh = new RoundedButton("Muat Ulang", CardPaket.COLOR_CREAM, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_BORDER);
-        btnRefresh.setPreferredSize(new Dimension(112, 36));
+        btnRefresh.setPreferredSize(new Dimension(104, 36));
         btnRefresh.addActionListener(e -> loadActivePackages());
+
+        RoundedButton btnGaleri = new RoundedButton("Galeri", CardPaket.COLOR_WHITE, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_BORDER);
+        btnGaleri.setHoverBackground(CardPaket.COLOR_CREAM);
+        btnGaleri.setHoverForeground(CardPaket.COLOR_DARK_TEXT);
+        btnGaleri.setPreferredSize(new Dimension(80, 36));
+        btnGaleri.addActionListener(e -> {
+            GaleriPage page = new GaleriPage(this);
+            setVisible(false);
+            page.setVisible(true);
+        });
 
         RoundedButton btnCekBooking = new RoundedButton("Cek Booking", CardPaket.COLOR_DUSTY_PINK, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_DUSTY_PINK);
         btnCekBooking.setHoverBackground(CardPaket.COLOR_DUSTY_PINK_DARK);
         btnCekBooking.setHoverForeground(Color.WHITE);
-        btnCekBooking.setPreferredSize(new Dimension(122, 36));
+        btnCekBooking.setPreferredSize(new Dimension(114, 36));
         btnCekBooking.addActionListener(e -> {
             CekBookingPage page = new CekBookingPage(this);
             setVisible(false);
@@ -108,7 +118,7 @@ public class PaketFotoPage extends JFrame {
         });
 
         RoundedButton btnAdmin = new RoundedButton("Admin", CardPaket.COLOR_WHITE, CardPaket.COLOR_MUTED_TEXT, CardPaket.COLOR_BORDER);
-        btnAdmin.setPreferredSize(new Dimension(84, 36));
+        btnAdmin.setPreferredSize(new Dimension(74, 36));
         btnAdmin.addActionListener(e -> {
             LoginAdmin login = new LoginAdmin(this);
             setVisible(false);
@@ -117,6 +127,7 @@ public class PaketFotoPage extends JFrame {
 
         headerActions.add(lblStatus);
         headerActions.add(btnRefresh);
+        headerActions.add(btnGaleri);
         headerActions.add(btnCekBooking);
         headerActions.add(btnAdmin);
         header.add(headerActions, BorderLayout.EAST);

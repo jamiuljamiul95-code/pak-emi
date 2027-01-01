@@ -62,7 +62,7 @@ FotoStudio/
 │       ├── Main.java          # Entry point Swing -> cek DB -> expiry -> PaketFotoPage
 │       ├── AdminSession.java  # Pengelola sesi login admin in-memory (tanpa password hash)
 │       ├── PasswordUtil.java  # PBKDF2WithHmacSHA256 hash & verify
-│       ├── halaman/           # PaketFotoPage, BookingPage, PembayaranPage, CekBookingPage, LoginAdmin, DashboardAdmin, PanelManajemenPaket, PanelManajemenKonsep, PanelManajemenJadwal, PanelGaleriAdmin, PanelLaporanAdmin (programatik, belum ada .form)
+│       ├── halaman/           # PaketFotoPage, GaleriPage, BookingPage, PembayaranPage, CekBookingPage, LoginAdmin, DashboardAdmin, PanelManajemenPaket, PanelManajemenKonsep, PanelManajemenJadwal, PanelGaleriAdmin, PanelLaporanAdmin (programatik, belum ada .form)
 │       └── komponen/          # CardPaket.java (Soft Elegant reusable card)
 ├── database/
 │   ├── fotostudio_db.sql      # Schema lengkap + data demonstrasi
@@ -136,5 +136,11 @@ FotoStudio/
    - **Laporan Booking**: Total booking, diterima, menunggu konfirmasi, dibatalkan, selesai, dan daftar booking sesuai periode.
    - **Laporan Pendapatan**: Total pembayaran terverifikasi (`status_verifikasi = 'DISETUJUI'`), total refund selesai (`status_refund = 'SELESAI'`), pendapatan bersih (`pembayaran terverifikasi - refund selesai`), informasi refund `MENUNGGU`/`DIPROSES` (tidak mengurangi pendapatan bersih), serta rincian buku besar dari tabel `transaksi`.
    - Filter periode: **Hari Ini**, **Minggu Ini** (Senin–Minggu WITA), **Bulan Ini**, dan **Rentang Khusus** (`YYYY-MM-DD`).
+
+## Pembaruan Tahap 11 — Galeri Foto untuk Pelanggan
+1. **Halaman `GaleriPage` (tema *Soft Elegant*)**: Dapat diakses langsung melalui tombol **Galeri** pada `PaketFotoPage` tanpa login admin atau registrasi pelanggan, serta menyediakan tombol **← Kembali ke Paket**.
+2. **Grid Responsif & Preview Besar**: Menampilkan gambar (rasio proporsional), judul, kategori, dan konsep terkait (jika tersedia) dalam grid 1–3 kolom responsif. Mengklik kartu foto membuka dialog pratinjau ukuran besar (dapat ditutup dengan tombol **Tutup** atau tombol `Esc`).
+3. **Filter Kategori Aktual (`GaleriImple`)**: Menggunakan `getDaftarKategori()` dan `findAll("", kategori)` dari database dengan opsi **Semua** serta pesan kosong informatif; tidak ada fitur tambah/edit/hapus/upload maupun data dummy baru.
+4. **Catatan Keterbatasan Skema**: Karena tabel `galeri` belum memiliki kolom `is_active` (skema tidak diubah), foto yang dihapus admin otomatis hilang, sedangkan penyaringan aktif/nonaktif menunggu persetujuan migrasi kolom `is_active`.
 
 
