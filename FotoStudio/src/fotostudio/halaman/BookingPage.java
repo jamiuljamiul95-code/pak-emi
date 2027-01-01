@@ -1011,8 +1011,8 @@ public class BookingPage extends JFrame {
     private void kembaliKeDaftarPaket(boolean reload) {
         if (halamanSebelumnya != null) {
             halamanSebelumnya.setVisible(true);
-            if (reload && halamanSebelumnya instanceof PaketFotoPage page) {
-                page.loadActivePackages();
+            if (reload && halamanSebelumnya instanceof MainFrame frame) {
+                frame.refreshActivePackages();
             }
         }
         dispose();

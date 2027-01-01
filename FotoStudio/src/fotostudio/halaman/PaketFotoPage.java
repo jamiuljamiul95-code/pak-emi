@@ -13,7 +13,6 @@ import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
-import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -27,11 +26,10 @@ import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.Window;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
-import java.awt.event.MouseAdapter;
-import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.lang.ref.WeakReference;
@@ -49,7 +47,6 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.Icon;
-import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JEditorPane;
@@ -72,31 +69,26 @@ import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
 
 /**
- * Halaman Beranda FotoStudio bergaya <b>Modern Elegant</b> (Navbar Charcoal, Hero dua sisi,
- * Katalog Paket Foto dinamis dari database, Panduan Cara Booking 4 langkah, dan Footer Studio).
+ * Panel Beranda FotoStudio (kartu {@code BERANDA} di {@link MainFrame}) bergaya <b>Modern Elegant</b>:
+ * Hero dua sisi, Katalog Paket Foto dinamis dari database, Panduan Cara Booking 4 langkah,
+ * dan Footer Studio.
  *
  * <p>Menggunakan komponen sistem desain Tahap A ({@link StudioTheme}, {@link ImageCacheUtil},
  * {@link CardPaket}) serta menjaga seluruh constructor publik dan callback navigasi lama.</p>
  *
- * <p><b>Catatan NetBeans GUI Builder:</b> Halaman ini ditulis secara programatik
+ * <p><b>Catatan NetBeans GUI Builder:</b> Panel ini ditulis secara programatik
  * (belum memiliki file {@code .form} resmi dari NetBeans Form Editor).</p>
  */
-public class PaketFotoPage extends JFrame {
+public class PaketFotoPage extends JPanel {
 
     private static final String HERO_IMAGE_PATH = "assets/hero.jpg";
     private static final int HERO_DECODE_WIDTH = 960;
     private static final int HERO_DECODE_HEIGHT = 600;
     private static final String TEXT_UNAVAILABLE = "Belum tersedia";
 
+    private final JFrame hostFrame;
     private final PaketFotoInterface paketDao;
     private final Consumer<PaketFoto> bookingNavigator;
-
-    private final JPanel navbar;
-    private final NavTabButton navBeranda;
-    private final NavTabButton navPaket;
-    private final NavTabButton navGaleri;
-    private final NavTabButton navCekBooking;
-    private final RoundedButton btnAdmin;
 
     private final ScrollableContentPanel contentPanel;
     private final JScrollPane scrollPane;
@@ -129,87 +121,30 @@ public class PaketFotoPage extends JFrame {
     private int lastColumnCount = -1;
     private boolean lastWideLayout = true;
     private boolean initialScrollResetDone = false;
+    private boolean packagesBusy = false;
+    private boolean pendingPackagesReload = false;
 
     public PaketFotoPage() {
-        this(new PaketFotoImple(), null);
+        this(null, new PaketFotoImple(), null);
     }
 
     /**
      * Konstruktor dengan opsi injeksi DAO dan callback navigasi ke halaman booking.
      */
     public PaketFotoPage(PaketFotoInterface paketDao, Consumer<PaketFoto> bookingNavigator) {
+        this(null, paketDao, bookingNavigator);
+    }
+
+    /**
+     * Konstruktor utama untuk menyematkan panel Beranda ke dalam {@link MainFrame}.
+     */
+    public PaketFotoPage(JFrame hostFrame, PaketFotoInterface paketDao, Consumer<PaketFoto> bookingNavigator) {
+        this.hostFrame = hostFrame;
         this.paketDao = paketDao != null ? paketDao : new PaketFotoImple();
         this.bookingNavigator = bookingNavigator;
 
-        setTitle("FotoStudio — Beranda");
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setMinimumSize(new Dimension(900, 600));
-        setSize(1280, 800);
-        setLocationRelativeTo(null);
-        setExtendedState(JFrame.MAXIMIZED_BOTH);
-
-        JPanel root = new JPanel(new BorderLayout());
-        root.setBackground(StudioTheme.COLOR_CREAM);
-        setContentPane(root);
-
-        // === A. NAVBAR CHARCOAL ===
-        navbar = new JPanel(new BorderLayout(16, 0));
-        navbar.setBackground(StudioTheme.COLOR_CHARCOAL);
-        navbar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.COLOR_CHARCOAL_BORDER),
-                new EmptyBorder(12, 28, 12, 28)
-        ));
-
-        JPanel logoWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        logoWrap.setOpaque(false);
-        logoWrap.add(StudioTheme.createLogoBadge(true, "Capture Your Moment"));
-        navbar.add(logoWrap, BorderLayout.WEST);
-
-        JPanel navCenter = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 4));
-        navCenter.setOpaque(false);
-
-        navBeranda = new NavTabButton("Beranda");
-        navBeranda.setActive(true);
-        navBeranda.addActionListener(e -> {
-            setActiveNav(navBeranda);
-            scrollToTop();
-        });
-
-        navPaket = new NavTabButton("Paket");
-        navPaket.addActionListener(e -> {
-            setActiveNav(navPaket);
-            scrollToPaketSection();
-        });
-
-        navGaleri = new NavTabButton("Galeri");
-        navGaleri.addActionListener(e -> bukaGaleri());
-
-        navCekBooking = new NavTabButton("Cek Booking");
-        navCekBooking.addActionListener(e -> bukaCekBooking());
-
-        navCenter.add(navBeranda);
-        navCenter.add(navPaket);
-        navCenter.add(navGaleri);
-        navCenter.add(navCekBooking);
-        navbar.add(navCenter, BorderLayout.CENTER);
-
-        JPanel navRight = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 4));
-        navRight.setOpaque(false);
-        btnAdmin = new RoundedButton(
-                "Admin",
-                StudioTheme.COLOR_CHARCOAL_SOFT,
-                StudioTheme.COLOR_TEXT_ON_DARK,
-                StudioTheme.COLOR_CHARCOAL_BORDER
-        );
-        btnAdmin.setHoverBackground(StudioTheme.COLOR_DUSTY_PINK);
-        btnAdmin.setHoverForeground(StudioTheme.COLOR_CHARCOAL);
-        btnAdmin.setFont(StudioTheme.fontBodyBold(13));
-        btnAdmin.setPreferredSize(new Dimension(94, 36));
-        btnAdmin.addActionListener(e -> bukaLoginAdmin());
-        navRight.add(btnAdmin);
-        navbar.add(navRight, BorderLayout.EAST);
-
-        root.add(navbar, BorderLayout.NORTH);
+        setLayout(new BorderLayout());
+        setBackground(StudioTheme.COLOR_CREAM);
 
         // === AREA KONTEN BERANDA SCROLLABLE ===
         contentPanel = new ScrollableContentPanel();
@@ -428,7 +363,7 @@ public class PaketFotoPage extends JFrame {
         scrollPane.getViewport().setBackground(StudioTheme.COLOR_CREAM);
         scrollPane.getVerticalScrollBar().setUnitIncrement(18);
         scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        root.add(scrollPane, BorderLayout.CENTER);
+        add(scrollPane, BorderLayout.CENTER);
 
         // Listener responsif (900x600, 1000x700, 1280x800, maximized)
         addComponentListener(new ComponentAdapter() {
@@ -458,6 +393,11 @@ public class PaketFotoPage extends JFrame {
      * Mengambil hanya paket foto berstatus aktif dari database melalui {@link PaketFotoImple}.
      */
     public final void loadActivePackages() {
+        if (packagesBusy) {
+            pendingPackagesReload = true;
+            return;
+        }
+        packagesBusy = true;
         SwingWorker<List<PaketFoto>, Void> worker = new SwingWorker<>() {
             @Override
             protected List<PaketFoto> doInBackground() throws SQLException {
@@ -466,6 +406,7 @@ public class PaketFotoPage extends JFrame {
 
             @Override
             protected void done() {
+                packagesBusy = false;
                 try {
                     currentPackages = get();
                     if (currentPackages == null) {
@@ -485,6 +426,10 @@ public class PaketFotoPage extends JFrame {
                 if (!initialScrollResetDone) {
                     initialScrollResetDone = true;
                     scrollToTop();
+                }
+                if (pendingPackagesReload) {
+                    pendingPackagesReload = false;
+                    loadActivePackages();
                 }
             }
         };
@@ -554,10 +499,6 @@ public class PaketFotoPage extends JFrame {
             lastWideLayout = wide;
 
             int sidePad = wide ? 32 : 22;
-            navbar.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.COLOR_CHARCOAL_BORDER),
-                    new EmptyBorder(12, sidePad, 12, sidePad)
-            ));
             heroSectionWrap.setBorder(new EmptyBorder(wide ? 24 : 18, sidePad, 14, sidePad));
             paketSectionWrap.setBorder(new EmptyBorder(12, sidePad, 18, sidePad));
             caraBookingWrap.setBorder(new EmptyBorder(12, sidePad, 26, sidePad));
@@ -577,7 +518,6 @@ public class PaketFotoPage extends JFrame {
             stepsGridPanel.setLayout(wide ? new GridLayout(1, 4, 16, 16) : new GridLayout(2, 2, 14, 14));
             footerGridPanel.setLayout(wide ? new GridLayout(1, 4, 20, 14) : new GridLayout(2, 2, 20, 16));
 
-            navbar.revalidate();
             heroCard.revalidate();
             stepsGridPanel.revalidate();
             footerGridPanel.revalidate();
@@ -694,8 +634,9 @@ public class PaketFotoPage extends JFrame {
 
     private void handleHeroBookingClick() {
         if (currentPackages == null || currentPackages.isEmpty()) {
+            JFrame owner = resolveHostFrame();
             JOptionPane.showMessageDialog(
-                    this,
+                    owner != null ? owner : this,
                     "Belum ada paket foto aktif yang tersedia untuk dipesan saat ini.",
                     "Informasi Booking",
                     JOptionPane.WARNING_MESSAGE
@@ -715,10 +656,11 @@ public class PaketFotoPage extends JFrame {
      * wajib memilih paket pada {@link BookingPage} tetap terpenuhi.
      */
     private void showQuickBookChooserDialog() {
-        JDialog dialog = new JDialog(this, "Pilih Paket Foto untuk Booking", true);
+        JFrame owner = resolveHostFrame();
+        JDialog dialog = new JDialog(owner, "Pilih Paket Foto untuk Booking", true);
         dialog.setSize(560, 440);
         dialog.setMinimumSize(new Dimension(440, 340));
-        dialog.setLocationRelativeTo(this);
+        dialog.setLocationRelativeTo(owner != null ? owner : this);
 
         JPanel root = new JPanel(new BorderLayout(0, 14));
         root.setBackground(StudioTheme.COLOR_CREAM);
@@ -818,10 +760,11 @@ public class PaketFotoPage extends JFrame {
         if (paket == null) {
             return;
         }
-        JDialog dialog = new JDialog(this, "Detail Paket — " + paket.getNamaPaket(), true);
+        JFrame owner = resolveHostFrame();
+        JDialog dialog = new JDialog(owner, "Detail Paket — " + paket.getNamaPaket(), true);
         dialog.setSize(620, 640);
         dialog.setMinimumSize(new Dimension(460, 480));
-        dialog.setLocationRelativeTo(this);
+        dialog.setLocationRelativeTo(owner != null ? owner : this);
 
         JPanel root = new JPanel(new BorderLayout(0, 16));
         root.setBackground(StudioTheme.COLOR_CREAM);
@@ -907,21 +850,16 @@ public class PaketFotoPage extends JFrame {
         dialog.setVisible(true);
     }
 
-    private void setActiveNav(NavTabButton selected) {
-        navBeranda.setActive(selected == navBeranda);
-        navPaket.setActive(selected == navPaket);
-        navGaleri.setActive(selected == navGaleri);
-        navCekBooking.setActive(selected == navCekBooking);
-    }
-
-    private void scrollToTop() {
+    /** Menggulirkan tampilan Beranda ke posisi paling atas. */
+    public void scrollToTop() {
         SwingUtilities.invokeLater(() -> {
             scrollPane.getViewport().setViewPosition(new Point(0, 0));
             scrollPane.getVerticalScrollBar().setValue(0);
         });
     }
 
-    private void scrollToPaketSection() {
+    /** Menggulirkan tampilan Beranda menuju bagian Paket Foto. */
+    public void scrollToPaketSection() {
         SwingUtilities.invokeLater(() -> {
             int y = Math.max(0, paketSectionWrap.getY() - 6);
             int max = Math.max(0, contentPanel.getHeight() - scrollPane.getViewport().getHeight());
@@ -929,22 +867,12 @@ public class PaketFotoPage extends JFrame {
         });
     }
 
-    private void bukaGaleri() {
-        GaleriPage page = new GaleriPage(this);
-        setVisible(false);
-        page.setVisible(true);
-    }
-
-    private void bukaCekBooking() {
-        CekBookingPage page = new CekBookingPage(this);
-        setVisible(false);
-        page.setVisible(true);
-    }
-
-    private void bukaLoginAdmin() {
-        LoginAdmin login = new LoginAdmin(this);
-        setVisible(false);
-        login.setVisible(true);
+    private JFrame resolveHostFrame() {
+        if (hostFrame != null) {
+            return hostFrame;
+        }
+        Window win = SwingUtilities.getWindowAncestor(this);
+        return win instanceof JFrame jf ? jf : null;
     }
 
     /**
@@ -955,8 +883,11 @@ public class PaketFotoPage extends JFrame {
             bookingNavigator.accept(paket);
             return;
         }
-        BookingPage bookingPage = new BookingPage(paket, this);
-        setVisible(false);
+        JFrame owner = resolveHostFrame();
+        BookingPage bookingPage = new BookingPage(paket, owner);
+        if (owner != null) {
+            owner.setVisible(false);
+        }
         bookingPage.setVisible(true);
     }
 
@@ -1105,71 +1036,6 @@ public class PaketFotoPage extends JFrame {
         doc.setParagraphAttributes(0, doc.getLength(), center, false);
         pane.setCaretPosition(0);
         return pane;
-    }
-
-    /**
-     * Tombol menu navbar bergaya minimalis dengan garis indikator bawah Dusty Rose saat aktif.
-     */
-    private static final class NavTabButton extends JButton {
-
-        private boolean active = false;
-        private boolean hovered = false;
-
-        NavTabButton(String text) {
-            super(text);
-            setFont(StudioTheme.fontBodyBold(13));
-            setForeground(StudioTheme.COLOR_TEXT_ON_DARK);
-            setFocusPainted(false);
-            setBorderPainted(false);
-            setContentAreaFilled(false);
-            setOpaque(false);
-            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-            setBorder(new EmptyBorder(8, 14, 10, 14));
-
-            addMouseListener(new MouseAdapter() {
-                @Override
-                public void mouseEntered(MouseEvent e) {
-                    hovered = true;
-                    repaint();
-                }
-
-                @Override
-                public void mouseExited(MouseEvent e) {
-                    hovered = false;
-                    repaint();
-                }
-            });
-        }
-
-        void setActive(boolean active) {
-            this.active = active;
-            setForeground(active ? StudioTheme.COLOR_DUSTY_PINK : StudioTheme.COLOR_TEXT_ON_DARK);
-            repaint();
-        }
-
-        @Override
-        protected void paintComponent(Graphics g) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            try {
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                int w = getWidth();
-                int h = getHeight();
-                if (hovered && !active) {
-                    g2.setColor(StudioTheme.COLOR_CHARCOAL_SOFT);
-                    g2.fillRoundRect(2, 2, w - 4, h - 4, 8, 8);
-                }
-                if (active) {
-                    g2.setColor(StudioTheme.COLOR_DUSTY_PINK);
-                    g2.fillRoundRect(12, h - 4, Math.max(12, w - 24), 3, 3, 3);
-                    setForeground(StudioTheme.COLOR_DUSTY_PINK);
-                } else {
-                    setForeground(hovered ? StudioTheme.COLOR_WHITE : StudioTheme.COLOR_TEXT_MUTED_ON_DARK);
-                }
-            } finally {
-                g2.dispose();
-            }
-            super.paintComponent(g);
-        }
     }
 
     /**

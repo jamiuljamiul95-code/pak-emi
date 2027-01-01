@@ -671,13 +671,13 @@ public class PembayaranPage extends JFrame {
     private void kembaliKeDaftarPaket() {
         if (halamanDaftarPaket != null) {
             halamanDaftarPaket.setVisible(true);
-            if (halamanDaftarPaket instanceof PaketFotoPage page) {
-                page.loadActivePackages();
+            if (halamanDaftarPaket instanceof MainFrame frame) {
+                frame.refreshActivePackages();
             } else if (halamanDaftarPaket instanceof CekBookingPage cekPage) {
                 cekPage.muatUlangPencarian();
             }
         } else {
-            new PaketFotoPage().setVisible(true);
+            new MainFrame().setVisible(true);
         }
         dispose();
     }

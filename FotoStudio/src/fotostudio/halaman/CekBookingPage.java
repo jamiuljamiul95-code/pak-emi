@@ -729,11 +729,11 @@ public class CekBookingPage extends JFrame {
     private void kembali() {
         if (halamanSebelumnya != null) {
             halamanSebelumnya.setVisible(true);
-            if (halamanSebelumnya instanceof PaketFotoPage page) {
-                page.loadActivePackages();
+            if (halamanSebelumnya instanceof MainFrame frame) {
+                frame.refreshActivePackages();
             }
         } else {
-            new PaketFotoPage().setVisible(true);
+            new MainFrame().setVisible(true);
         }
         dispose();
     }
