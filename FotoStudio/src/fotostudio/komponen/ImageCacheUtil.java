@@ -1,5 +1,6 @@
 package fotostudio.komponen;
 
+import Koneksi.Koneksi;
 import fotostudio.komponen.CardPaket.ImagePanel;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -334,9 +335,16 @@ public final class ImageCacheUtil {
                 reader.dispose();
             }
         } catch (IOException | RuntimeException ex) {
-            return null;
+            raw = null;
         }
 
+        if (raw == null) {
+            try {
+                raw = ImageIO.read(file.toFile());
+            } catch (IOException | RuntimeException ignored) {
+                return null;
+            }
+        }
         if (raw == null) {
             return null;
         }
@@ -409,15 +417,20 @@ public final class ImageCacheUtil {
             return null;
         }
         String normalized = relativePath.trim().replace('\\', '/');
+        while (normalized.startsWith("./")) {
+            normalized = normalized.substring(2);
+        }
         if (normalized.contains("..")) {
             return null;
         }
-        return normalized;
+        return normalized.isBlank() ? null : normalized;
     }
 
     /**
-     * Mencari file gambar fisik secara tangguh: relatif {@code user.dir}, subfolder
-     * {@code FotoStudio/}, parent directory hingga 4 level, serta lokasi folder kelas/JAR.
+     * Mencari file gambar fisik secara tangguh pada Windows maupun Linux:
+     * mendukung path absolut valid, path relatif terhadap {@code user.dir},
+     * subfolder {@code FotoStudio/}, {@link Koneksi#getUploadsDir()},
+     * parent directory hingga 4 level, serta lokasi folder kelas/JAR NetBeans.
      */
     public static Path resolveExistingPath(String normalizedPath) {
         if (normalizedPath == null || normalizedPath.isBlank() || normalizedPath.contains("..")) {
@@ -425,19 +438,52 @@ public final class ImageCacheUtil {
         }
         String clean = normalizedPath.trim().replace('\\', '/');
 
+        // 1. Cek jika path absolut valid (mis. file yang dipilih dari JFileChooser Windows)
+        try {
+            Path directPath = Path.of(clean);
+            if (directPath.isAbsolute() && Files.isRegularFile(directPath)) {
+                return directPath.normalize();
+            }
+        } catch (RuntimeException ignored) {
+            // Lanjutkan pencarian berbasis path relatif
+        }
+
+        // Siapkan kandidat relatif (hapus leading '/' atau awalan 'FotoStudio/')
+        String rel = clean;
+        while (rel.startsWith("/")) {
+            rel = rel.substring(1);
+        }
+        String strippedProjectPrefix = rel.startsWith("FotoStudio/")
+                ? rel.substring("FotoStudio/".length())
+                : null;
+
         Path cwd = Path.of("").toAbsolutePath().normalize();
-        Path found = searchAncestors(cwd, clean, 4);
+        Path found = searchCandidatePaths(cwd, rel, strippedProjectPrefix, 4);
         if (found != null) {
             return found;
         }
 
-        // Fallback berdasarkan lokasi build/classes atau dist/FotoStudio.jar (NetBeans run)
+        // 2. Cek folder uploads dari konfigurasi Koneksi jika path mengarah ke uploads/...
+        if (rel.startsWith("uploads/")) {
+            try {
+                Path uploadsDir = Koneksi.getUploadsDir();
+                String sub = rel.substring("uploads/".length());
+                Path candidate = uploadsDir.resolve(sub).normalize();
+                if (candidate.startsWith(uploadsDir) && Files.isRegularFile(candidate)) {
+                    return candidate;
+                }
+            } catch (RuntimeException ignored) {
+                // Abaikan jika konfigurasi uploads belum tersedia
+            }
+        }
+
+        // 3. Fallback berdasarkan lokasi build/classes atau dist/FotoStudio.jar (NetBeans Run / JAR)
         try {
             URI codeUri = ImageCacheUtil.class.getProtectionDomain().getCodeSource().getLocation().toURI();
             Path codePath = Path.of(codeUri).toAbsolutePath().normalize();
             Path base = Files.isDirectory(codePath) ? codePath : codePath.getParent();
             if (base != null) {
-                return searchAncestors(base, clean, 5);
+                return searchCandidatePaths(base, rel, strippedProjectPrefix, 5);
             }
         } catch (URISyntaxException | SecurityException | IllegalArgumentException ignored) {
             // Lanjutkan ke fallback classpath
@@ -445,7 +491,21 @@ public final class ImageCacheUtil {
         return null;
     }
 
+    private static Path searchCandidatePaths(Path startDir, String rel, String strippedPrefix, int maxLevelsUp) {
+        Path found = searchAncestors(startDir, rel, maxLevelsUp);
+        if (found != null) {
+            return found;
+        }
+        if (strippedPrefix != null && !strippedPrefix.isBlank()) {
+            return searchAncestors(startDir, strippedPrefix, maxLevelsUp);
+        }
+        return null;
+    }
+
     private static Path searchAncestors(Path startDir, String normalizedRelative, int maxLevelsUp) {
+        if (normalizedRelative == null || normalizedRelative.isBlank()) {
+            return null;
+        }
         Path dir = startDir;
         for (int level = 0; level <= maxLevelsUp && dir != null; level++) {
             Path direct = dir.resolve(normalizedRelative).normalize();
