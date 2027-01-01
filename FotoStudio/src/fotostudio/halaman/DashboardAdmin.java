@@ -5,7 +5,9 @@ import Entity.Booking;
 import Entity.Booking.StatusBooking;
 import Entity.Booking.StatusPembayaran;
 import Entity.Pembayaran;
+import Entity.Pembayaran.MetodePembayaran;
 import Entity.Pembayaran.StatusVerifikasi;
+import Entity.Transaksi;
 import Imple.AdminImple;
 import Imple.BookingImple;
 import Imple.DashboardImple;
@@ -60,7 +62,9 @@ import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JDialog;
+import javax.swing.JTabbedPane;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -161,6 +165,8 @@ public class DashboardAdmin extends JFrame {
     private RoundedButton btnTolakBuktiBooking;
     private RoundedButton btnTerimaBooking;
     private RoundedButton btnTolakBooking;
+    private RoundedButton btnCatatPelunasan;
+    private RoundedButton btnTandaiSelesai;
 
     // Verifikasi Pembayaran
     private JCheckBox chkHanyaMenunggu;
@@ -566,6 +572,8 @@ public class DashboardAdmin extends JFrame {
         btnTerimaBuktiBooking = createActionBtn("Terima Bukti DP", COLOR_PINK, COLOR_BG);
         btnTolakBuktiBooking = createActionBtn("Tolak Bukti DP", COLOR_SIDEBAR, COLOR_ERROR);
         btnTerimaBooking = createActionBtn("Terima Booking", COLOR_SUCCESS, COLOR_BG);
+        btnCatatPelunasan = createActionBtn("Catat Pelunasan", COLOR_PINK, COLOR_BG);
+        btnTandaiSelesai = createActionBtn("Tandai Selesai", COLOR_SUCCESS, COLOR_BG);
         btnTolakBooking = createActionBtn("Tolak Booking", COLOR_ERROR, COLOR_BG);
 
         btnDetailBooking.addActionListener(e -> aksiDetailBookingTerpilih());
@@ -573,6 +581,8 @@ public class DashboardAdmin extends JFrame {
         btnTerimaBuktiBooking.addActionListener(e -> aksiVerifikasiDariBooking(true));
         btnTolakBuktiBooking.addActionListener(e -> aksiVerifikasiDariBooking(false));
         btnTerimaBooking.addActionListener(e -> aksiTerimaBooking());
+        btnCatatPelunasan.addActionListener(e -> aksiCatatPelunasanTerpilih());
+        btnTandaiSelesai.addActionListener(e -> aksiTandaiSelesaiTerpilih());
         btnTolakBooking.addActionListener(e -> aksiTolakBooking());
 
         actionBar.add(btnDetailBooking);
@@ -580,6 +590,8 @@ public class DashboardAdmin extends JFrame {
         actionBar.add(btnTerimaBuktiBooking);
         actionBar.add(btnTolakBuktiBooking);
         actionBar.add(btnTerimaBooking);
+        actionBar.add(btnCatatPelunasan);
+        actionBar.add(btnTandaiSelesai);
         actionBar.add(btnTolakBooking);
         panel.add(actionBar, BorderLayout.SOUTH);
 
@@ -925,6 +937,8 @@ public class DashboardAdmin extends JFrame {
             btnTerimaBuktiBooking.setEnabled(false);
             btnTolakBuktiBooking.setEnabled(false);
             btnTerimaBooking.setEnabled(false);
+            btnCatatPelunasan.setEnabled(false);
+            btnTandaiSelesai.setEnabled(false);
             btnTolakBooking.setEnabled(false);
             return;
         }
@@ -936,9 +950,13 @@ public class DashboardAdmin extends JFrame {
                 || sb == StatusBooking.SELESAI;
 
         boolean waitingPay = sp == StatusPembayaran.MENUNGGU_VERIFIKASI && !finalState;
+        boolean dpVerifiedOrPaid = sp == StatusPembayaran.DP_TERVERIFIKASI || sp == StatusPembayaran.LUNAS;
+
         btnTerimaBuktiBooking.setEnabled(waitingPay);
         btnTolakBuktiBooking.setEnabled(waitingPay);
-        btnTerimaBooking.setEnabled(sb == StatusBooking.MENUNGGU_KONFIRMASI && !waitingPay);
+        btnTerimaBooking.setEnabled(sb == StatusBooking.MENUNGGU_KONFIRMASI && dpVerifiedOrPaid);
+        btnCatatPelunasan.setEnabled(!finalState && sp == StatusPembayaran.DP_TERVERIFIKASI);
+        btnTandaiSelesai.setEnabled(sb == StatusBooking.DITERIMA && sp == StatusPembayaran.LUNAS);
         btnTolakBooking.setEnabled(!finalState);
     }
 
@@ -956,31 +974,258 @@ public class DashboardAdmin extends JFrame {
         if (b == null) {
             return;
         }
+        bukaDetailBookingDialog(b.getIdBooking());
+    }
+
+    private void bukaDetailBookingDialog(int idBooking) {
+        SwingWorker<DetailBookingData, Void> worker = new SwingWorker<>() {
+            @Override
+            protected DetailBookingData doInBackground() throws SQLException {
+                Booking fresh = bookingDao.findById(idBooking)
+                        .orElseThrow(() -> new IllegalStateException("Data booking tidak ditemukan."));
+                List<Pembayaran> payments = pembayaranDao.findByBooking(idBooking);
+                List<Transaksi> transaksi = pembayaranDao.findTransaksiByBooking(idBooking);
+                BigDecimal totalTerbayar = pembayaranDao.getTotalTerbayarTerverifikasi(idBooking);
+                return new DetailBookingData(fresh, payments, transaksi, totalTerbayar);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    DetailBookingData data = get();
+                    showDetailBookingModal(data);
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    showWarning(cause.getMessage() != null ? cause.getMessage() : "Gagal memuat detail booking.");
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void showDetailBookingModal(DetailBookingData data) {
+        Booking b = data.booking;
+        BigDecimal total = b.getTotalHarga() != null ? b.getTotalHarga() : BigDecimal.ZERO;
+        BigDecimal terbayar = data.totalTerbayar != null ? data.totalTerbayar : BigDecimal.ZERO;
+        BigDecimal sisa = total.subtract(terbayar).max(BigDecimal.ZERO);
+
+        JDialog dialog = new JDialog(this, "Detail Booking — " + b.getKodeBooking(), true);
+        dialog.setSize(940, 720);
+        dialog.setMinimumSize(new Dimension(780, 600));
+        dialog.setLocationRelativeTo(this);
+
+        JPanel root = new JPanel(new BorderLayout(0, 14));
+        root.setBackground(COLOR_BG);
+        root.setBorder(new EmptyBorder(18, 22, 18, 22));
+
+        // ---- HEADER INFO & RINGKASAN FINANSIAL ----
+        JPanel topStack = new JPanel();
+        topStack.setOpaque(false);
+        topStack.setLayout(new BoxLayout(topStack, BoxLayout.Y_AXIS));
+
+        DarkCardPanel infoCard = new DarkCardPanel();
+        infoCard.setLayout(new BorderLayout(0, 12));
+        infoCard.setBorder(new EmptyBorder(16, 18, 16, 18));
+
+        JPanel headRow = new JPanel(new BorderLayout(10, 0));
+        headRow.setOpaque(false);
+
+        JLabel lblKode = new JLabel(b.getKodeBooking() + "  •  " + b.getNamaPelanggan());
+        lblKode.setFont(new Font("Serif", Font.BOLD, 21));
+        lblKode.setForeground(COLOR_WHITE);
+
+        JLabel lblStatus = new JLabel(
+                "Booking: " + b.getStatusBooking().getLabel()
+                        + "   |   Pembayaran: " + b.getStatusPembayaran().getLabel()
+        );
+        lblStatus.setFont(new Font("SansSerif", Font.BOLD, 12));
+        lblStatus.setForeground(COLOR_PINK);
+
+        headRow.add(lblKode, BorderLayout.WEST);
+        headRow.add(lblStatus, BorderLayout.EAST);
+
         String tgl = b.getTanggalPemotretan() != null ? b.getTanggalPemotretan().format(FMT_DATE) : "-";
         String jam = (b.getJamMulai() != null && b.getJamSelesai() != null)
                 ? b.getJamMulai().format(FMT_TIME) + " - " + b.getJamSelesai().format(FMT_TIME) + " WITA" : "-";
-        BigDecimal total = b.getTotalHarga() != null ? b.getTotalHarga() : BigDecimal.ZERO;
-        BigDecimal dp = b.getNominalDpWajib() != null ? b.getNominalDpWajib() : BigDecimal.ZERO;
-        BigDecimal sisa = b.getStatusPembayaran() == StatusPembayaran.LUNAS
-                ? BigDecimal.ZERO : total.subtract(dp).max(BigDecimal.ZERO);
+        JPanel metaGrid = new JPanel(new GridLayout(2, 4, 14, 10));
+        metaGrid.setOpaque(false);
+        metaGrid.add(createMetaItem("Nomor HP", b.getNoHpPelanggan()));
+        metaGrid.add(createMetaItem("Paket Foto", b.getNamaPaket()));
+        metaGrid.add(createMetaItem("Konsep", b.getNamaKonsep() != null ? b.getNamaKonsep() : "-"));
+        metaGrid.add(createMetaItem("Jumlah Orang", b.getJumlahOrang() + " orang"));
+        metaGrid.add(createMetaItem("Tanggal Sesi", tgl));
+        metaGrid.add(createMetaItem("Jam Sesi", jam));
+        metaGrid.add(createMetaItem("Batas Bayar", b.getBatasWaktuBayar() != null ? b.getBatasWaktuBayar().format(FMT_DT) + " WITA" : "-"));
+        metaGrid.add(createMetaItem("Catatan", b.getCatatanPelanggan() != null ? b.getCatatanPelanggan() : "-"));
 
-        String info = "Kode Booking      : " + b.getKodeBooking() + "\n"
-                + "Pelanggan         : " + b.getNamaPelanggan() + "\n"
-                + "Nomor HP          : " + b.getNoHpPelanggan() + "\n"
-                + "Paket Foto        : " + b.getNamaPaket() + "\n"
-                + "Konsep            : " + (b.getNamaKonsep() != null ? b.getNamaKonsep() : "-") + "\n"
-                + "Tanggal & Jam     : " + tgl + " (" + jam + ")\n"
-                + "Jumlah Orang      : " + b.getJumlahOrang() + " orang\n"
-                + "Total Harga       : " + CardPaket.formatRupiah(total) + "\n"
-                + "Nominal DP Wajib  : " + CardPaket.formatRupiah(dp) + "\n"
-                + "Sisa Pembayaran   : " + CardPaket.formatRupiah(sisa) + "\n"
-                + "Status Booking    : " + b.getStatusBooking().getLabel() + "\n"
-                + "Status Pembayaran : " + b.getStatusPembayaran().getLabel() + "\n"
-                + "Batas Bayar       : " + (b.getBatasWaktuBayar() != null ? b.getBatasWaktuBayar().format(FMT_DT) + " WITA" : "-") + "\n"
-                + "Catatan Pelanggan : " + (b.getCatatanPelanggan() != null ? b.getCatatanPelanggan() : "-") + "\n"
-                + "Alasan Penolakan  : " + (b.getAlasanPenolakan() != null ? b.getAlasanPenolakan() : "-");
+        infoCard.add(headRow, BorderLayout.NORTH);
+        infoCard.add(metaGrid, BorderLayout.CENTER);
 
-        JOptionPane.showMessageDialog(this, info, "Detail Booking — " + b.getKodeBooking(), JOptionPane.INFORMATION_MESSAGE);
+        if (b.getAlasanPenolakan() != null && !b.getAlasanPenolakan().isBlank()) {
+            JLabel lblAlasan = new JLabel(
+                    "<html><body style='width:800px;'><b>Alasan Penolakan:</b> "
+                            + CardPaket.escapeHtml(b.getAlasanPenolakan()) + "</body></html>"
+            );
+            lblAlasan.setFont(new Font("SansSerif", Font.BOLD, 12));
+            lblAlasan.setForeground(COLOR_ERROR);
+            lblAlasan.setBorder(new EmptyBorder(6, 0, 0, 0));
+            infoCard.add(lblAlasan, BorderLayout.SOUTH);
+        }
+
+        topStack.add(infoCard);
+        topStack.add(Box.createVerticalStrut(12));
+
+        // Financial summary 3 cards
+        JPanel finGrid = new JPanel(new GridLayout(1, 3, 12, 0));
+        finGrid.setOpaque(false);
+        finGrid.add(createMiniFinCard("Total Harga Paket", CardPaket.formatRupiah(total), COLOR_WHITE));
+        finGrid.add(createMiniFinCard("Sudah Terbayar (Terverifikasi)", CardPaket.formatRupiah(terbayar), COLOR_SUCCESS));
+        finGrid.add(createMiniFinCard("Sisa Pembayaran", CardPaket.formatRupiah(sisa), sisa.compareTo(BigDecimal.ZERO) > 0 ? COLOR_PINK : COLOR_SUCCESS));
+        topStack.add(finGrid);
+        root.add(topStack, BorderLayout.NORTH);
+
+        // ---- TABS RIWAYAT PEMBAYARAN & RIWAYAT TRANSAKSI ----
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.setBackground(COLOR_CARD);
+        tabs.setForeground(COLOR_BG);
+        tabs.setFont(new Font("SansSerif", Font.BOLD, 12));
+
+        DefaultTableModel payHistModel = createReadOnlyModel(new String[] {
+            "ID", "Jenis", "Metode", "Nominal", "Status Verifikasi", "Tanggal Upload", "Verifikasi", "Bukti / Alasan"
+        });
+        for (Pembayaran pb : data.payments) {
+            String note = pb.getAlasanPenolakan() != null && !pb.getAlasanPenolakan().isBlank()
+                    ? pb.getAlasanPenolakan()
+                    : (PembayaranImple.BUKTI_DICATAT_ADMIN.equals(pb.getBuktiPath()) ? "Dicatat admin" : pb.getBuktiPath());
+            payHistModel.addRow(new Object[] {
+                pb.getIdPembayaran(),
+                pb.getJenisPembayaran().name(),
+                pb.getMetodePembayaran().getLabel(),
+                CardPaket.formatRupiah(pb.getNominalDibayar()),
+                pb.getStatusVerifikasi().getLabel(),
+                pb.getTanggalUpload() != null ? pb.getTanggalUpload().format(FMT_DT) : "-",
+                pb.getTanggalVerifikasi() != null ? pb.getTanggalVerifikasi().format(FMT_DT) : "-",
+                note != null ? note : "-"
+            });
+        }
+        JTable tblPayHist = createDarkTable(payHistModel);
+        tabs.addTab("Riwayat Pembayaran (" + data.payments.size() + ")", createDarkScrollPane(tblPayHist));
+
+        DefaultTableModel trxHistModel = createReadOnlyModel(new String[] {
+            "Kode Transaksi", "Jenis", "Metode", "Nominal", "Status", "Keterangan", "Tanggal"
+        });
+        for (Transaksi t : data.transaksi) {
+            trxHistModel.addRow(new Object[] {
+                t.getKodeTransaksi(),
+                t.getJenisTransaksi().name(),
+                t.getMetode(),
+                CardPaket.formatRupiah(t.getNominal()),
+                t.getStatus().name(),
+                t.getKeterangan() != null ? t.getKeterangan() : "-",
+                t.getTanggalTransaksi() != null ? t.getTanggalTransaksi().format(FMT_DT) : "-"
+            });
+        }
+        JTable tblTrxHist = createDarkTable(trxHistModel);
+        tabs.addTab("Riwayat Transaksi (" + data.transaksi.size() + ")", createDarkScrollPane(tblTrxHist));
+        root.add(tabs, BorderLayout.CENTER);
+
+        // ---- FOOTER TOMBOL AKSI KONTEKSTUAL ----
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 4));
+        footer.setOpaque(false);
+
+        StatusBooking sb = b.getStatusBooking();
+        StatusPembayaran sp = b.getStatusPembayaran();
+        boolean finalState = sb == StatusBooking.DIBATALKAN
+                || sb == StatusBooking.DITOLAK
+                || sb == StatusBooking.KEDALUWARSA
+                || sb == StatusBooking.SELESAI;
+        Pembayaran latest = data.payments.isEmpty() ? null : data.payments.get(0);
+
+        if (latest != null) {
+            RoundedButton btnLihat = createActionBtn("Lihat Bukti DP", COLOR_CARD, COLOR_WHITE);
+            btnLihat.addActionListener(e -> {
+                int selRow = tblPayHist.getSelectedRow();
+                Pembayaran target = (selRow >= 0 && selRow < data.payments.size()) ? data.payments.get(selRow) : latest;
+                showBuktiDialog(b.getKodeBooking(), b.getNamaPelanggan(), target);
+            });
+            footer.add(btnLihat);
+        }
+
+        if (!finalState && latest != null && latest.getStatusVerifikasi() == StatusVerifikasi.MENUNGGU_VERIFIKASI) {
+            RoundedButton btnTolakDp = createActionBtn("Tolak Bukti DP", COLOR_ERROR, COLOR_BG);
+            btnTolakDp.addActionListener(e -> {
+                dialog.dispose();
+                jalankanVerifikasiPembayaran(latest, b.getKodeBooking(), false);
+            });
+            RoundedButton btnTerimaDp = createActionBtn("Terima Bukti DP", COLOR_PINK, COLOR_BG);
+            btnTerimaDp.addActionListener(e -> {
+                dialog.dispose();
+                jalankanVerifikasiPembayaran(latest, b.getKodeBooking(), true);
+            });
+            footer.add(btnTolakDp);
+            footer.add(btnTerimaDp);
+        }
+
+        if (sb == StatusBooking.MENUNGGU_KONFIRMASI
+                && (sp == StatusPembayaran.DP_TERVERIFIKASI || sp == StatusPembayaran.LUNAS)) {
+            RoundedButton btnTerima = createActionBtn("Terima Booking", COLOR_SUCCESS, COLOR_BG);
+            btnTerima.addActionListener(e -> {
+                dialog.dispose();
+                jalankanTerimaBooking(b);
+            });
+            footer.add(btnTerima);
+        }
+
+        if (!finalState && sp == StatusPembayaran.DP_TERVERIFIKASI && sisa.compareTo(BigDecimal.ZERO) > 0) {
+            RoundedButton btnLunas = createActionBtn("Catat Pelunasan", COLOR_PINK, COLOR_BG);
+            btnLunas.addActionListener(e -> {
+                dialog.dispose();
+                bukaDialogPelunasan(b, terbayar, sisa);
+            });
+            footer.add(btnLunas);
+        }
+
+        if (sb == StatusBooking.DITERIMA && sp == StatusPembayaran.LUNAS) {
+            RoundedButton btnSelesai = createActionBtn("Tandai Selesai", COLOR_SUCCESS, COLOR_BG);
+            btnSelesai.addActionListener(e -> {
+                dialog.dispose();
+                jalankanTandaiSelesai(b);
+            });
+            footer.add(btnSelesai);
+        }
+
+        if (!finalState) {
+            RoundedButton btnTolakBook = createActionBtn("Tolak Booking", COLOR_CARD, COLOR_ERROR);
+            btnTolakBook.addActionListener(e -> {
+                dialog.dispose();
+                jalankanTolakBooking(b);
+            });
+            footer.add(btnTolakBook);
+        }
+
+        RoundedButton btnTutup = createActionBtn("Tutup", COLOR_CARD, COLOR_WHITE);
+        btnTutup.addActionListener(e -> dialog.dispose());
+        footer.add(btnTutup);
+
+        root.add(footer, BorderLayout.SOUTH);
+        dialog.setContentPane(root);
+        dialog.setVisible(true);
+    }
+
+    private JPanel createMiniFinCard(String label, String value, Color accent) {
+        DarkCardPanel card = new DarkCardPanel();
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBorder(new EmptyBorder(12, 16, 12, 16));
+        JLabel k = new JLabel(label);
+        k.setFont(new Font("SansSerif", Font.BOLD, 11));
+        k.setForeground(COLOR_MUTED);
+        JLabel v = new JLabel(value);
+        v.setFont(new Font("Serif", Font.BOLD, 20));
+        v.setForeground(accent);
+        card.add(k);
+        card.add(Box.createVerticalStrut(4));
+        card.add(v);
+        return card;
     }
 
     private void aksiLihatBuktiDariBooking() {
@@ -1124,6 +1369,15 @@ public class DashboardAdmin extends JFrame {
         if (b == null || actionInFlight) {
             return;
         }
+        jalankanTerimaBooking(b);
+    }
+
+    private void jalankanTerimaBooking(Booking b) {
+        if (b.getStatusPembayaran() != StatusPembayaran.DP_TERVERIFIKASI
+                && b.getStatusPembayaran() != StatusPembayaran.LUNAS) {
+            showWarning("Booking belum dapat diterima karena pembayaran DP belum diverifikasi.");
+            return;
+        }
         int confirm = JOptionPane.showConfirmDialog(
                 this,
                 "Terima booking " + b.getKodeBooking() + " atas nama " + b.getNamaPelanggan() + "?\n"
@@ -1165,11 +1419,237 @@ public class DashboardAdmin extends JFrame {
         worker.execute();
     }
 
+    private void aksiCatatPelunasanTerpilih() {
+        Booking b = getSelectedBooking();
+        if (b == null || actionInFlight) {
+            return;
+        }
+        setActionInFlight(true);
+        SwingWorker<BigDecimal, Void> worker = new SwingWorker<>() {
+            @Override
+            protected BigDecimal doInBackground() throws SQLException {
+                return pembayaranDao.getTotalTerbayarTerverifikasi(b.getIdBooking());
+            }
+
+            @Override
+            protected void done() {
+                setActionInFlight(false);
+                try {
+                    BigDecimal terbayar = get();
+                    BigDecimal total = b.getTotalHarga() != null ? b.getTotalHarga() : BigDecimal.ZERO;
+                    BigDecimal sisa = total.subtract(terbayar).max(BigDecimal.ZERO);
+                    bukaDialogPelunasan(b, terbayar, sisa);
+                } catch (Exception ex) {
+                    showWarning("Gagal menghitung sisa pembayaran dari database.");
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void bukaDialogPelunasan(Booking b, BigDecimal totalTerbayar, BigDecimal sisa) {
+        if (b.getStatusPembayaran() == StatusPembayaran.LUNAS) {
+            showWarning("Pembayaran untuk booking " + b.getKodeBooking() + " sudah Lunas.");
+            return;
+        }
+        if (b.getStatusPembayaran() != StatusPembayaran.DP_TERVERIFIKASI) {
+            showWarning("Pelunasan hanya dapat dicatat setelah pembayaran DP diverifikasi.");
+            return;
+        }
+        if (sisa.compareTo(BigDecimal.ZERO) <= 0) {
+            showWarning("Tidak ada sisa pembayaran untuk booking " + b.getKodeBooking() + ".");
+            return;
+        }
+
+        JDialog dialog = new JDialog(this, "Catat Pelunasan — " + b.getKodeBooking(), true);
+        dialog.setSize(480, 400);
+        dialog.setLocationRelativeTo(this);
+
+        JPanel root = new JPanel(new BorderLayout(0, 14));
+        root.setBackground(COLOR_BG);
+        root.setBorder(new EmptyBorder(20, 22, 20, 22));
+
+        DarkCardPanel card = new DarkCardPanel();
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBorder(new EmptyBorder(18, 20, 18, 20));
+
+        JLabel title = new JLabel("Catat Pelunasan Pembayaran");
+        title.setFont(new Font("Serif", Font.BOLD, 20));
+        title.setForeground(COLOR_WHITE);
+        title.setAlignmentX(LEFT_ALIGNMENT);
+
+        BigDecimal total = b.getTotalHarga() != null ? b.getTotalHarga() : BigDecimal.ZERO;
+        JPanel summary = new JPanel(new GridLayout(4, 1, 0, 6));
+        summary.setOpaque(false);
+        summary.setAlignmentX(LEFT_ALIGNMENT);
+        summary.add(createMetaItem("Kode / Pelanggan", b.getKodeBooking() + " — " + b.getNamaPelanggan()));
+        summary.add(createMetaItem("Total Harga Paket", CardPaket.formatRupiah(total)));
+        summary.add(createMetaItem("Sudah Terbayar (Terverifikasi)", CardPaket.formatRupiah(totalTerbayar)));
+        summary.add(createMetaItem("Sisa Pembayaran (Nominal Pelunasan)", CardPaket.formatRupiah(sisa)));
+
+        JLabel lblMetode = new JLabel("Metode Pembayaran:");
+        lblMetode.setFont(new Font("SansSerif", Font.BOLD, 12));
+        lblMetode.setForeground(COLOR_MUTED);
+        lblMetode.setAlignmentX(LEFT_ALIGNMENT);
+
+        JComboBox<MetodePembayaran> cmbMetode = new JComboBox<>(MetodePembayaran.values());
+        cmbMetode.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        cmbMetode.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+        cmbMetode.setAlignmentX(LEFT_ALIGNMENT);
+
+        JLabel note = new JLabel(
+                "<html><body style='width:380px;'>Metode mengikuti opsi pada skema database saat ini "
+                        + "(Transfer Bank / QRIS Simulasi). Nominal pelunasan akan dicatat dalam satu transaksi JDBC.</body></html>"
+        );
+        note.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        note.setForeground(COLOR_MUTED);
+        note.setAlignmentX(LEFT_ALIGNMENT);
+
+        card.add(title);
+        card.add(Box.createVerticalStrut(12));
+        card.add(summary);
+        card.add(Box.createVerticalStrut(12));
+        card.add(lblMetode);
+        card.add(Box.createVerticalStrut(6));
+        card.add(cmbMetode);
+        card.add(Box.createVerticalStrut(10));
+        card.add(note);
+        root.add(card, BorderLayout.CENTER);
+
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        footer.setOpaque(false);
+
+        RoundedButton btnBatal = createActionBtn("Batal", COLOR_CARD, COLOR_WHITE);
+        btnBatal.addActionListener(e -> dialog.dispose());
+
+        RoundedButton btnSimpan = createActionBtn("Konfirmasi Pelunasan", COLOR_PINK, COLOR_BG);
+        btnSimpan.addActionListener(e -> {
+            MetodePembayaran metode = (MetodePembayaran) cmbMetode.getSelectedItem();
+            if (metode == null) {
+                return;
+            }
+            int ok = JOptionPane.showConfirmDialog(
+                    dialog,
+                    "Catat pelunasan sebesar " + CardPaket.formatRupiah(sisa)
+                            + " via " + metode.getLabel()
+                            + " untuk booking " + b.getKodeBooking() + "?\nStatus pembayaran akan berubah menjadi LUNAS.",
+                    "Konfirmasi Akhir Pelunasan",
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.QUESTION_MESSAGE
+            );
+            if (ok != JOptionPane.YES_OPTION) {
+                return;
+            }
+            btnSimpan.setEnabled(false);
+            btnBatal.setEnabled(false);
+            dialog.dispose();
+            jalankanCatatPelunasan(b, metode, sisa);
+        });
+
+        footer.add(btnBatal);
+        footer.add(btnSimpan);
+        root.add(footer, BorderLayout.SOUTH);
+        dialog.setContentPane(root);
+        dialog.setVisible(true);
+    }
+
+    private void jalankanCatatPelunasan(Booking b, MetodePembayaran metode, BigDecimal nominal) {
+        if (actionInFlight) {
+            return;
+        }
+        setActionInFlight(true);
+        SwingWorker<Pembayaran, Void> worker = new SwingWorker<>() {
+            @Override
+            protected Pembayaran doInBackground() throws SQLException {
+                return pembayaranDao.catatPelunasan(b.getIdBooking(), currentAdmin.getIdAdmin(), metode, nominal);
+            }
+
+            @Override
+            protected void done() {
+                setActionInFlight(false);
+                try {
+                    Pembayaran saved = get();
+                    JOptionPane.showMessageDialog(
+                            DashboardAdmin.this,
+                            "Pelunasan berhasil dicatat!\n\n"
+                                    + "Kode Booking : " + b.getKodeBooking() + "\n"
+                                    + "Metode       : " + saved.getMetodePembayaran().getLabel() + "\n"
+                                    + "Nominal      : " + CardPaket.formatRupiah(saved.getNominalDibayar()) + "\n"
+                                    + "Status       : LUNAS",
+                            "Pelunasan Tercatat",
+                            JOptionPane.INFORMATION_MESSAGE
+                    );
+                    muatSemuaData();
+                    bukaDetailBookingDialog(b.getIdBooking());
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    showWarning(cause.getMessage() != null ? cause.getMessage() : "Gagal mencatat pelunasan.");
+                    muatSemuaData();
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void aksiTandaiSelesaiTerpilih() {
+        Booking b = getSelectedBooking();
+        if (b == null || actionInFlight) {
+            return;
+        }
+        jalankanTandaiSelesai(b);
+    }
+
+    private void jalankanTandaiSelesai(Booking b) {
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Tandai booking " + b.getKodeBooking() + " atas nama " + b.getNamaPelanggan()
+                        + " sebagai SELESAI?\nSetelah selesai, booking tidak dapat diubah kembali sebagai booking aktif.",
+                "Konfirmasi Selesaikan Booking",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE
+        );
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+        setActionInFlight(true);
+        SwingWorker<Void, Void> worker = new SwingWorker<>() {
+            @Override
+            protected Void doInBackground() throws SQLException {
+                dashboardDao.tandaiBookingSelesai(b.getIdBooking(), currentAdmin.getIdAdmin());
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                setActionInFlight(false);
+                try {
+                    get();
+                    JOptionPane.showMessageDialog(
+                            DashboardAdmin.this,
+                            "Booking " + b.getKodeBooking() + " telah ditandai SELESAI.",
+                            "Berhasil",
+                            JOptionPane.INFORMATION_MESSAGE
+                    );
+                    muatSemuaData();
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    showWarning(cause.getMessage() != null ? cause.getMessage() : "Gagal menyelesaikan booking.");
+                    muatSemuaData();
+                }
+            }
+        };
+        worker.execute();
+    }
+
     private void aksiTolakBooking() {
         Booking b = getSelectedBooking();
         if (b == null || actionInFlight) {
             return;
         }
+        jalankanTolakBooking(b);
+    }
+
+    private void jalankanTolakBooking(Booking b) {
         String alasan = promptAlasanWajib("Tolak Booking — " + b.getKodeBooking(),
                 "Masukkan alasan penolakan booking (wajib diisi). Slot jadwal akan dilepaskan otomatis:");
         if (alasan == null) {
@@ -1262,82 +1742,93 @@ public class DashboardAdmin extends JFrame {
         previewCard.setLayout(new BorderLayout());
         previewCard.setBorder(new EmptyBorder(12, 12, 12, 12));
 
-        Path resolved = PembayaranImple.resolveBuktiFile(pb.getBuktiPath());
-        if (resolved == null) {
-            JLabel missing = new JLabel(
-                    "<html><div style='text-align:center;'>File bukti tidak ditemukan atau berada di luar direktori yang diizinkan.<br>Path: "
-                            + CardPaket.escapeHtml(pb.getBuktiPath()) + "</div></html>",
+        if (PembayaranImple.BUKTI_DICATAT_ADMIN.equals(pb.getBuktiPath())) {
+            JLabel adminNote = new JLabel(
+                    "<html><div style='text-align:center;'>Pembayaran pelunasan ini dicatat langsung oleh admin<br>"
+                            + "(tidak memerlukan file unggahan bukti baru).</div></html>",
                     SwingConstants.CENTER
             );
-            missing.setForeground(COLOR_ERROR);
-            previewCard.add(missing, BorderLayout.CENTER);
+            adminNote.setFont(new Font("SansSerif", Font.BOLD, 13));
+            adminNote.setForeground(COLOR_PINK);
+            previewCard.add(adminNote, BorderLayout.CENTER);
         } else {
-            String lower = resolved.getFileName().toString().toLowerCase();
-            if (lower.endsWith(".pdf")) {
-                JPanel pdfBox = new JPanel();
-                pdfBox.setOpaque(false);
-                pdfBox.setLayout(new BoxLayout(pdfBox, BoxLayout.Y_AXIS));
-
-                JLabel lblPdf = new JLabel("Dokumen PDF: " + resolved.getFileName());
-                lblPdf.setFont(new Font("SansSerif", Font.BOLD, 15));
-                lblPdf.setForeground(COLOR_WHITE);
-                lblPdf.setAlignmentX(CENTER_ALIGNMENT);
-
-                RoundedButton btnOpen = new RoundedButton("Buka PDF", COLOR_PINK, COLOR_BG, COLOR_PINK);
-                btnOpen.setPreferredSize(new Dimension(140, 38));
-                btnOpen.setMaximumSize(new Dimension(160, 38));
-                btnOpen.setAlignmentX(CENTER_ALIGNMENT);
-                btnOpen.addActionListener(e -> {
-                    try {
-                        if (Desktop.isDesktopSupported()) {
-                            Desktop.getDesktop().open(resolved.toFile());
-                        } else {
-                            showWarning("Sistem operasi tidak mendukung pembukaan PDF otomatis.");
-                        }
-                    } catch (IOException ex) {
-                        showWarning("Gagal membuka file PDF.");
-                    }
-                });
-
-                pdfBox.add(Box.createVerticalGlue());
-                pdfBox.add(lblPdf);
-                pdfBox.add(Box.createVerticalStrut(14));
-                pdfBox.add(btnOpen);
-                pdfBox.add(Box.createVerticalGlue());
-                previewCard.add(pdfBox, BorderLayout.CENTER);
+            Path resolved = PembayaranImple.resolveBuktiFile(pb.getBuktiPath());
+            if (resolved == null) {
+                JLabel missing = new JLabel(
+                        "<html><div style='text-align:center;'>File bukti tidak ditemukan atau berada di luar direktori yang diizinkan.<br>Path: "
+                                + CardPaket.escapeHtml(pb.getBuktiPath()) + "</div></html>",
+                        SwingConstants.CENTER
+                );
+                missing.setForeground(COLOR_ERROR);
+                previewCard.add(missing, BorderLayout.CENTER);
             } else {
-                BufferedImage img = null;
-                try {
-                    img = ImageIO.read(resolved.toFile());
-                } catch (IOException ignored) {
-                    img = null;
-                }
-                if (img != null) {
-                    final BufferedImage finalImg = img;
-                    JPanel canvas = new JPanel() {
-                        @Override
-                        protected void paintComponent(Graphics g) {
-                            super.paintComponent(g);
-                            Graphics2D g2 = (Graphics2D) g.create();
-                            try {
-                                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-                                int w = getWidth();
-                                int h = getHeight();
-                                double scale = Math.min((double) w / finalImg.getWidth(), (double) h / finalImg.getHeight());
-                                int dw = (int) Math.round(finalImg.getWidth() * scale);
-                                int dh = (int) Math.round(finalImg.getHeight() * scale);
-                                g2.drawImage(finalImg, (w - dw) / 2, (h - dh) / 2, dw, dh, null);
-                            } finally {
-                                g2.dispose();
+                String lower = resolved.getFileName().toString().toLowerCase();
+                if (lower.endsWith(".pdf")) {
+                    JPanel pdfBox = new JPanel();
+                    pdfBox.setOpaque(false);
+                    pdfBox.setLayout(new BoxLayout(pdfBox, BoxLayout.Y_AXIS));
+
+                    JLabel lblPdf = new JLabel("Dokumen PDF: " + resolved.getFileName());
+                    lblPdf.setFont(new Font("SansSerif", Font.BOLD, 15));
+                    lblPdf.setForeground(COLOR_WHITE);
+                    lblPdf.setAlignmentX(CENTER_ALIGNMENT);
+
+                    RoundedButton btnOpen = new RoundedButton("Buka PDF", COLOR_PINK, COLOR_BG, COLOR_PINK);
+                    btnOpen.setPreferredSize(new Dimension(140, 38));
+                    btnOpen.setMaximumSize(new Dimension(160, 38));
+                    btnOpen.setAlignmentX(CENTER_ALIGNMENT);
+                    btnOpen.addActionListener(e -> {
+                        try {
+                            if (Desktop.isDesktopSupported()) {
+                                Desktop.getDesktop().open(resolved.toFile());
+                            } else {
+                                showWarning("Sistem operasi tidak mendukung pembukaan PDF otomatis.");
                             }
+                        } catch (IOException ex) {
+                            showWarning("Gagal membuka file PDF.");
                         }
-                    };
-                    canvas.setOpaque(false);
-                    previewCard.add(canvas, BorderLayout.CENTER);
+                    });
+
+                    pdfBox.add(Box.createVerticalGlue());
+                    pdfBox.add(lblPdf);
+                    pdfBox.add(Box.createVerticalStrut(14));
+                    pdfBox.add(btnOpen);
+                    pdfBox.add(Box.createVerticalGlue());
+                    previewCard.add(pdfBox, BorderLayout.CENTER);
                 } else {
-                    JLabel unreadable = new JLabel("File gambar tidak dapat dibaca.", SwingConstants.CENTER);
-                    unreadable.setForeground(COLOR_ERROR);
-                    previewCard.add(unreadable, BorderLayout.CENTER);
+                    BufferedImage img = null;
+                    try {
+                        img = ImageIO.read(resolved.toFile());
+                    } catch (IOException ignored) {
+                        img = null;
+                    }
+                    if (img != null) {
+                        final BufferedImage finalImg = img;
+                        JPanel canvas = new JPanel() {
+                            @Override
+                            protected void paintComponent(Graphics g) {
+                                super.paintComponent(g);
+                                Graphics2D g2 = (Graphics2D) g.create();
+                                try {
+                                    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                                    int w = getWidth();
+                                    int h = getHeight();
+                                    double scale = Math.min((double) w / finalImg.getWidth(), (double) h / finalImg.getHeight());
+                                    int dw = (int) Math.round(finalImg.getWidth() * scale);
+                                    int dh = (int) Math.round(finalImg.getHeight() * scale);
+                                    g2.drawImage(finalImg, (w - dw) / 2, (h - dh) / 2, dw, dh, null);
+                                } finally {
+                                    g2.dispose();
+                                }
+                            }
+                        };
+                        canvas.setOpaque(false);
+                        previewCard.add(canvas, BorderLayout.CENTER);
+                    } else {
+                        JLabel unreadable = new JLabel("File gambar tidak dapat dibaca.", SwingConstants.CENTER);
+                        unreadable.setForeground(COLOR_ERROR);
+                        previewCard.add(unreadable, BorderLayout.CENTER);
+                    }
                 }
             }
         }
@@ -1556,6 +2047,21 @@ public class DashboardAdmin extends JFrame {
         sp.getViewport().setBackground(COLOR_CARD);
         sp.getVerticalScrollBar().setUnitIncrement(14);
         return sp;
+    }
+
+    private static final class DetailBookingData {
+        final Booking booking;
+        final List<Pembayaran> payments;
+        final List<Transaksi> transaksi;
+        final BigDecimal totalTerbayar;
+
+        DetailBookingData(Booking booking, List<Pembayaran> payments,
+                          List<Transaksi> transaksi, BigDecimal totalTerbayar) {
+            this.booking = booking;
+            this.payments = payments;
+            this.transaksi = transaksi;
+            this.totalTerbayar = totalTerbayar;
+        }
     }
 
     private static final class DashboardSnapshot {

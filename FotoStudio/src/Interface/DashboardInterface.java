@@ -219,7 +219,10 @@ public interface DashboardInterface {
     /** Mengambil log aktivitas admin terbaru dari tabel {@code activity_log}. */
     List<AktivitasItem> getAktivitasTerbaru(int limit) throws SQLException;
 
-    /** Menerima booking secara transaksional (jika tidak ada pembayaran menunggu verifikasi). */
+    /**
+     * Menerima booking secara transaksional.
+     * Hanya diperbolehkan jika status pembayaran sudah {@code DP_TERVERIFIKASI} atau {@code LUNAS}.
+     */
     void terimaBooking(int idBooking, int idAdmin) throws SQLException;
 
     /**
@@ -228,4 +231,10 @@ public interface DashboardInterface {
      * dan mencatat {@code activity_log} serta {@code notifikasi}.
      */
     void tolakBooking(int idBooking, int idAdmin, String alasan) throws SQLException;
+
+    /**
+     * Menandai booking sebagai {@code SELESAI} secara transaksional.
+     * Hanya diperbolehkan apabila {@code status_booking = 'DITERIMA'} dan {@code status_pembayaran = 'LUNAS'}.
+     */
+    void tandaiBookingSelesai(int idBooking, int idAdmin) throws SQLException;
 }

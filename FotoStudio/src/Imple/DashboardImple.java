@@ -359,17 +359,26 @@ public class DashboardImple implements DashboardInterface {
                 if (statusBooking != StatusBooking.MENUNGGU_KONFIRMASI) {
                     throw new IllegalStateException("Booking berstatus " + statusBooking.getLabel() + " tidak dapat diterima.");
                 }
-                if (statusPembayaran == StatusPembayaran.MENUNGGU_VERIFIKASI) {
+                if (statusPembayaran != StatusPembayaran.DP_TERVERIFIKASI
+                        && statusPembayaran != StatusPembayaran.LUNAS) {
                     throw new IllegalStateException(
-                            "Booking ini memiliki bukti pembayaran menunggu verifikasi. "
-                                    + "Gunakan tombol Verifikasi Pembayaran (Terima Bukti DP) agar status pembayaran dan transaksi ikut tercatat."
+                            "Booking belum dapat diterima karena pembayaran DP belum diverifikasi."
                     );
                 }
 
-                String updSql = "UPDATE booking SET status_booking = 'DITERIMA', alasan_penolakan = NULL WHERE id_booking = ?";
+                String updSql = "UPDATE booking SET status_booking = 'DITERIMA', alasan_penolakan = NULL "
+                        + "WHERE id_booking = ? "
+                        + "AND status_booking = 'MENUNGGU_KONFIRMASI' "
+                        + "AND status_pembayaran IN ('DP_TERVERIFIKASI', 'LUNAS')";
+                int affected;
                 try (PreparedStatement ps = conn.prepareStatement(updSql)) {
                     ps.setInt(1, idBooking);
-                    ps.executeUpdate();
+                    affected = ps.executeUpdate();
+                }
+                if (affected != 1) {
+                    throw new IllegalStateException(
+                            "Booking belum dapat diterima karena pembayaran DP belum diverifikasi."
+                    );
                 }
 
                 insertLogTx(conn, idAdmin, "TERIMA_BOOKING", "BOOKING", kodeBooking,
@@ -377,6 +386,100 @@ public class DashboardImple implements DashboardInterface {
                         sekarang);
                 insertNotifTx(conn, idBooking, "Booking Diterima",
                         "Booking " + kodeBooking + " telah diterima oleh admin.", "BOOKING", sekarang);
+
+                conn.commit();
+            } catch (RuntimeException | SQLException ex) {
+                Koneksi.rollbackQuietly(conn);
+                throw ex;
+            } finally {
+                conn.setAutoCommit(prev);
+            }
+        }
+    }
+
+    @Override
+    public void tandaiBookingSelesai(int idBooking, int idAdmin) throws SQLException {
+        if (idBooking <= 0 || idAdmin <= 0) {
+            throw new IllegalArgumentException("Data booking atau admin tidak valid.");
+        }
+        LocalDateTime sekarang = LocalDateTime.now(Koneksi.APP_ZONE);
+
+        try (Connection conn = Koneksi.getConnection()) {
+            boolean prev = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                String lockSql = "SELECT kode_booking, total_harga, status_booking, status_pembayaran "
+                        + "FROM booking WHERE id_booking = ? FOR UPDATE";
+                String kodeBooking;
+                BigDecimal totalHarga;
+                StatusBooking statusBooking;
+                StatusPembayaran statusPembayaran;
+                try (PreparedStatement ps = conn.prepareStatement(lockSql)) {
+                    ps.setInt(1, idBooking);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new IllegalStateException("Booking tidak ditemukan.");
+                        }
+                        kodeBooking = rs.getString("kode_booking");
+                        totalHarga = rs.getBigDecimal("total_harga");
+                        statusBooking = StatusBooking.valueOf(rs.getString("status_booking"));
+                        statusPembayaran = StatusPembayaran.valueOf(rs.getString("status_pembayaran"));
+                    }
+                }
+
+                if (statusBooking == StatusBooking.SELESAI) {
+                    throw new IllegalStateException("Booking " + kodeBooking + " sudah ditandai selesai.");
+                }
+                if (statusBooking != StatusBooking.DITERIMA) {
+                    throw new IllegalStateException(
+                            "Booking hanya dapat ditandai selesai apabila berstatus Diterima (saat ini: "
+                                    + statusBooking.getLabel() + ")."
+                    );
+                }
+                if (statusPembayaran != StatusPembayaran.LUNAS) {
+                    throw new IllegalStateException(
+                            "Booking hanya dapat ditandai selesai apabila pembayaran sudah Lunas (saat ini: "
+                                    + statusPembayaran.getLabel() + ")."
+                    );
+                }
+
+                // Verifikasi ulang total pembayaran terverifikasi di database
+                String sumSql = "SELECT COALESCE(SUM(nominal_dibayar), 0) AS total_terbayar "
+                        + "FROM pembayaran WHERE id_booking = ? AND status_verifikasi = 'DISETUJUI' FOR UPDATE";
+                BigDecimal totalTerbayar = BigDecimal.ZERO;
+                try (PreparedStatement ps = conn.prepareStatement(sumSql)) {
+                    ps.setInt(1, idBooking);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next() && rs.getBigDecimal("total_terbayar") != null) {
+                            totalTerbayar = rs.getBigDecimal("total_terbayar");
+                        }
+                    }
+                }
+                if (totalHarga != null && totalTerbayar.compareTo(totalHarga) < 0) {
+                    throw new IllegalStateException(
+                            "Total pembayaran terverifikasi belum memenuhi total harga paket."
+                    );
+                }
+
+                String updSql = "UPDATE booking SET status_booking = 'SELESAI' "
+                        + "WHERE id_booking = ? "
+                        + "AND status_booking = 'DITERIMA' "
+                        + "AND status_pembayaran = 'LUNAS'";
+                int affected;
+                try (PreparedStatement ps = conn.prepareStatement(updSql)) {
+                    ps.setInt(1, idBooking);
+                    affected = ps.executeUpdate();
+                }
+                if (affected != 1) {
+                    throw new IllegalStateException("Status booking berubah sebelum penyelesaian. Silakan muat ulang.");
+                }
+
+                insertLogTx(conn, idAdmin, "SELESAIKAN_BOOKING", "BOOKING", kodeBooking,
+                        "Admin menandai booking " + kodeBooking + " sebagai SELESAI (pembayaran LUNAS).",
+                        sekarang);
+                insertNotifTx(conn, idBooking, "Sesi Booking Selesai",
+                        "Booking " + kodeBooking + " telah ditandai selesai. Terima kasih telah memilih FotoStudio.",
+                        "BOOKING", sekarang);
 
                 conn.commit();
             } catch (RuntimeException | SQLException ex) {

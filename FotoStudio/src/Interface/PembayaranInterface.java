@@ -2,6 +2,8 @@ package Interface;
 
 import Entity.Pembayaran;
 import Entity.Pembayaran.MetodePembayaran;
+import Entity.Transaksi;
+import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.List;
@@ -64,10 +66,29 @@ public interface PembayaranInterface {
 
     /**
      * Admin menolak bukti pembayaran dengan alasan wajib dalam satu transaksi JDBC atomik:
-     * perbarui status pembayaran menjadi DITOLAK, simpan alasan penolakan, beri kesempatan
-     * pelanggan upload ulang dari halaman Cek Booking, dan catat activity_log serta notifikasi.
+     * perbarui status pembayaran menjadi DITOLAK, simpan alasan penolakan, tetapkan batas waktu
+     * pembayaran baru berdasarkan pengaturan studio agar pelanggan dapat upload ulang dari
+     * halaman Cek Booking, dan catat activity_log serta notifikasi.
      */
     void verifikasiTolakDp(int idPembayaran, int idAdmin, String alasan) throws SQLException;
+
+    /**
+     * Menghitung total nominal pembayaran yang sudah berstatus {@code DISETUJUI}
+     * untuk satu booking.
+     */
+    BigDecimal getTotalTerbayarTerverifikasi(int idBooking) throws SQLException;
+
+    /** Mengambil riwayat transaksi (pembayaran/refund) untuk satu booking. */
+    List<Transaksi> findTransaksiByBooking(int idBooking) throws SQLException;
+
+    /**
+     * Mencatat pelunasan oleh admin dalam satu transaksi JDBC atomik:
+     * memvalidasi DP sudah terverifikasi, menghitung sisa pembayaran langsung dari database,
+     * mencegah pelunasan ganda/melebihi sisa/booking final, menyimpan baris pembayaran
+     * ({@code PELUNASAN}) & transaksi, lalu mengubah status pembayaran ke {@code LUNAS}
+     * apabila total terbayar tepat sama dengan total harga paket.
+     */
+    Pembayaran catatPelunasan(int idBooking, int idAdmin, MetodePembayaran metode, BigDecimal nominal) throws SQLException;
 
     /** Mengambil informasi rekening transfer bank dari tabel {@code pengaturan}. */
     InfoRekening getInfoRekening() throws SQLException;

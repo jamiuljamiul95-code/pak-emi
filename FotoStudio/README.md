@@ -22,10 +22,21 @@ Tahap yang selesai:
   - `AdminSession`, `AdminInterface`, `AdminImple`, dan `LoginAdmin` (tema *Dark Elegant*): autentikasi PBKDF2WithHmacSHA256 melalui `PasswordUtil`, pembersihan buffer password `char[]`, tanpa registrasi admin publik, dan pencatatan `activity_log`.
   - `DashboardInterface`, `DashboardImple`, dan `DashboardAdmin` (tema *Dark Elegant*): dilindungi guard `AdminSession`, 6 KPI langsung dari agregasi SQL, 2 grafik Java2D (pendapatan & jumlah booking 6 bulan), manajemen booking (cari/detail/terima/tolak beserta pelepasan slot), antrean verifikasi pembayaran, preview bukti aman (`uploads/pembayaran/` & `assets/demo/`), serta log aktivitas admin.
   - Verifikasi pembayaran transaksional (`PembayaranImple.verifikasiSetujuiDp` & `verifikasiTolakDp`) dengan penguncian `booking -> pembayaran` (`FOR UPDATE`), pencegah transaksi ganda, pencatatan `id_admin_verifikator`, `tanggal_verifikasi`, `transaksi`, `activity_log`, dan `notifikasi`.
+- **Tahap 7 — Perbaikan Status Booking & Pelunasan**:
+  - `BookingImple.prosesBookingKedaluwarsa()` kini juga mengkedaluwarsakan booking dengan `status_pembayaran = 'DITOLAK'` (selain `BELUM_DIBAYAR`) ketika `batas_waktu_bayar` terlewati, melepas slot lewat `lepasSlotDariBooking()` secara atomik, tetap idempotent, serta mengecualikan `MENUNGGU_VERIFIKASI`, `DP_TERVERIFIKASI`, `LUNAS`, `DIBATALKAN`, `DITOLAK` (booking), `SELESAI`, dan `KEDALUWARSA`.
+  - `PembayaranImple.verifikasiTolakDp()` mempertahankan riwayat pembayaran ditolak, menyimpan alasan penolakan, tidak melepas slot, dan memperpanjang `booking.batas_waktu_bayar` berdasarkan nilai `batas_bayar_jam` dari tabel `pengaturan` (fallback 24 jam).
+  - `DashboardImple.terimaBooking()` dibatasi hanya jika `status_pembayaran` adalah `DP_TERVERIFIKASI` atau `LUNAS` (dengan guard SQL `WHERE` dan pesan `"Booking belum dapat diterima karena pembayaran DP belum diverifikasi."`).
+  - Fitur **Catat Pelunasan** atomik (`PembayaranImple.catatPelunasan()`): hanya untuk booking `DP_TERVERIFIKASI` non-final, menghitung sisa langsung dari DB (`total_harga - SUM(DISETUJUI)`), mencegah overpayment/duplikasi, mencatat baris `pembayaran` (`PELUNASAN`) + `transaksi`, dan mengubah `status_pembayaran` menjadi `LUNAS` saat total terbayar tepat sama dengan `total_harga`.
+  - Fitur **Tandai Selesai** atomik (`DashboardImple.tandaiBookingSelesai()`): hanya untuk booking `DITERIMA` dan `LUNAS` disertai verifikasi total pembayaran di DB, serta bersifat final.
+  - Modal **Detail Booking** *Dark Elegant* di `DashboardAdmin` menampilkan status booking/pembayaran, alasan penolakan, ringkasan keuangan, tab riwayat pembayaran & transaksi, preview bukti aman (termasuk penanda `DICATAT_ADMIN`), serta tombol aksi kontekstual `Catat Pelunasan` dan `Tandai Selesai`.
 
 > **Catatan Kejujuran Teknis**:
 > 1. Lingkungan pembuatan project ini tidak memiliki `javac`/JDK, MySQL server, maupun Apache NetBeans. Karena itu seluruh file `.java` **belum dikompilasi/diuji terhadap MySQL hidup** di sini dan perlu Anda compile/jalankan di NetBeans 31 + XAMPP lokal.
 > 2. Saya **tidak membuat file `.form` palsu**. `PaketFotoPage`, `BookingPage`, `PembayaranPage`, `CekBookingPage`, `LoginAdmin`, `DashboardAdmin`, dan `CardPaket` saat ini ditulis secara programatik (tanpa metadata XML `.form`), sehingga **belum dapat diedit langsung melalui tab Design (GUI Builder) NetBeans** sampai dibuat ulang sebagai *JFrame Form / JPanel Form* di dalam NetBeans.
+> 3. **Keterbatasan skema saat ini (tidak diubah sepihak)**:
+>    - Tabel `pengaturan` belum memiliki baris `batas_bayar_ulang_jam`, sehingga penolakan DP sementara menggunakan ulang `batas_bayar_jam` (`24` jam).
+>    - Kolom `pembayaran.bukti_path` masih `VARCHAR(255) NOT NULL`, sehingga pelunasan yang dicatat admin tanpa unggahan file menggunakan nilai literal `"DICATAT_ADMIN"`.
+>    - Enum `pembayaran.metode_pembayaran` hanya memiliki `('TRANSFER_BANK', 'QRIS_SIMULASI')` (belum ada `'TUNAI'`), sehingga dialog `Catat Pelunasan` hanya menawarkan metode yang sudah tersedia.
 
 ## Struktur Folder
 ```text

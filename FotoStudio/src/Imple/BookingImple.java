@@ -97,11 +97,12 @@ public class BookingImple implements BookingInterface {
             boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
             try {
-                // Ambil hanya booking aktif yang BELUM_DIBAYAR dan melewati batas_waktu_bayar.
-                // Status MENUNGGU_VERIFIKASI, DP_TERVERIFIKASI, LUNAS, DIBATALKAN, DITOLAK, SELESAI tidak disentuh.
+                // Ambil hanya booking aktif yang status pembayarannya BELUM_DIBAYAR atau DITOLAK
+                // dan sudah melewati batas_waktu_bayar.
+                // Status MENUNGGU_VERIFIKASI, DP_TERVERIFIKASI, LUNAS, DIBATALKAN, DITOLAK, SELESAI, KEDALUWARSA tidak disentuh.
                 String selectSql = "SELECT id_booking FROM booking "
                         + "WHERE status_booking IN ('MENUNGGU_KONFIRMASI', 'DITERIMA') "
-                        + "AND status_pembayaran = 'BELUM_DIBAYAR' "
+                        + "AND status_pembayaran IN ('BELUM_DIBAYAR', 'DITOLAK') "
                         + "AND batas_waktu_bayar <= ? "
                         + "FOR UPDATE";
                 List<Integer> expiredIds = new ArrayList<>();
@@ -118,12 +119,14 @@ public class BookingImple implements BookingInterface {
                 String updateSql = "UPDATE booking SET status_booking = 'KEDALUWARSA' "
                         + "WHERE id_booking = ? "
                         + "AND status_booking IN ('MENUNGGU_KONFIRMASI', 'DITERIMA') "
-                        + "AND status_pembayaran = 'BELUM_DIBAYAR'";
+                        + "AND status_pembayaran IN ('BELUM_DIBAYAR', 'DITOLAK') "
+                        + "AND batas_waktu_bayar <= ?";
 
                 for (int idBooking : expiredIds) {
                     int affected;
                     try (PreparedStatement psUpdate = conn.prepareStatement(updateSql)) {
                         psUpdate.setInt(1, idBooking);
+                        psUpdate.setTimestamp(2, Timestamp.valueOf(sekarangWita));
                         affected = psUpdate.executeUpdate();
                     }
                     if (affected > 0) {
