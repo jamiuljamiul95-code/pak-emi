@@ -7,6 +7,7 @@ import Interface.GaleriInterface.GaleriItem;
 import fotostudio.komponen.CardPaket;
 import fotostudio.komponen.CardPaket.ImagePanel;
 import fotostudio.komponen.CardPaket.RoundedButton;
+import fotostudio.komponen.ImageCacheUtil;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
@@ -27,9 +28,11 @@ import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
+import java.lang.ref.WeakReference;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -61,6 +64,10 @@ import javax.swing.border.EmptyBorder;
 public class GaleriPage extends JFrame {
 
     private static final String FILTER_SEMUA = "Semua";
+    private static final int THUMB_MAX_W = 400;
+    private static final int THUMB_MAX_H = 300;
+    private static final int PREVIEW_MAX_W = 1400;
+    private static final int PREVIEW_MAX_H = 1000;
 
     private final JFrame halamanSebelumnya;
     private final GaleriInterface galeriDao;
@@ -408,7 +415,6 @@ public class GaleriPage extends JFrame {
 
     private JPanel createPhotoCard(GaleriItem item) {
         Galeri g = item.getGaleri();
-        BufferedImage loadedImg = CardPaket.loadImage(g.getGambarPath());
 
         JPanel card = new JPanel(new BorderLayout(0, 0));
         card.setBackground(CardPaket.COLOR_WHITE);
@@ -419,8 +425,9 @@ public class GaleriPage extends JFrame {
         card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
         String altText = (g.getJudul() != null && !g.getJudul().isBlank()) ? g.getJudul() : "Foto Galeri";
-        ImagePanel imgPanel = new ImagePanel(loadedImg, altText);
+        ImagePanel imgPanel = new ImagePanel(altText);
         imgPanel.setPreferredSize(new Dimension(280, 210));
+        ImageCacheUtil.loadIntoImagePanel(g.getGambarPath(), THUMB_MAX_W, THUMB_MAX_H, imgPanel);
         card.add(imgPanel, BorderLayout.NORTH);
 
         JPanel info = new JPanel();
@@ -462,7 +469,7 @@ public class GaleriPage extends JFrame {
         MouseAdapter clickAndHover = new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                showPreviewDialog(item, loadedImg);
+                showPreviewDialog(item, imgPanel.getImage());
             }
 
             @Override
@@ -502,7 +509,7 @@ public class GaleriPage extends JFrame {
         return sb.toString();
     }
 
-    private void showPreviewDialog(GaleriItem item, BufferedImage image) {
+    private void showPreviewDialog(GaleriItem item, BufferedImage cachedThumbnail) {
         Galeri g = item.getGaleri();
         String title = (g.getJudul() != null && !g.getJudul().isBlank())
                 ? g.getJudul().trim()
@@ -513,15 +520,54 @@ public class GaleriPage extends JFrame {
         dialog.setMinimumSize(new Dimension(560, 460));
         dialog.setLocationRelativeTo(this);
 
+        AtomicBoolean dialogClosed = new AtomicBoolean(false);
+        dialog.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                dialogClosed.set(true);
+            }
+
+            @Override
+            public void windowClosing(WindowEvent e) {
+                dialogClosed.set(true);
+            }
+        });
+
         JPanel root = new JPanel(new BorderLayout(0, 14));
         root.setBackground(CardPaket.COLOR_CREAM);
         root.setBorder(new EmptyBorder(18, 22, 18, 22));
 
-        // Panel preview menjaga rasio gambar tetap proporsional
-        PreviewImagePanel previewPanel = new PreviewImagePanel(image, title);
+        // Panel preview menjaga rasio gambar tetap proporsional; tampilkan cache sementara versi besar dimuat
+        BufferedImage initialPreview = ImageCacheUtil.getCached(g.getGambarPath(), PREVIEW_MAX_W, PREVIEW_MAX_H);
+        PreviewImagePanel previewPanel = new PreviewImagePanel(
+                initialPreview != null ? initialPreview : cachedThumbnail,
+                title,
+                initialPreview == null
+        );
         previewPanel.setBackground(CardPaket.COLOR_WHITE);
         previewPanel.setBorder(BorderFactory.createLineBorder(CardPaket.COLOR_BORDER, 1, true));
         root.add(previewPanel, BorderLayout.CENTER);
+
+        if (initialPreview == null) {
+            WeakReference<PreviewImagePanel> previewRef = new WeakReference<>(previewPanel);
+            ImageCacheUtil.loadAsync(
+                    g.getGambarPath(),
+                    PREVIEW_MAX_W,
+                    PREVIEW_MAX_H,
+                    () -> !dialogClosed.get() && previewRef.get() != null,
+                    highRes -> {
+                        PreviewImagePanel panel = previewRef.get();
+                        if (panel == null || dialogClosed.get()) {
+                            return;
+                        }
+                        if (highRes != null) {
+                            panel.setImage(highRes);
+                        } else if (cachedThumbnail == null) {
+                            panel.setFailed();
+                        }
+                    }
+            );
+        }
 
         // Panel informasi bawah & tombol tutup
         JPanel bottom = new JPanel(new BorderLayout(16, 0));
@@ -650,16 +696,34 @@ public class GaleriPage extends JFrame {
         }
     }
 
-    /** Panel pratinjau gambar yang menjaga rasio aspek (contain fit) di dalam dialog preview. */
+    /** Panel pratinjau gambar yang menjaga rasio aspek (contain fit) dengan placeholder loading/error. */
     private static final class PreviewImagePanel extends JPanel {
 
-        private final BufferedImage image;
+        private BufferedImage image;
         private final String altText;
+        private boolean loading;
+        private boolean failed;
 
-        PreviewImagePanel(BufferedImage image, String altText) {
-            this.image = image;
+        PreviewImagePanel(BufferedImage initialImage, String altText, boolean loading) {
+            this.image = initialImage;
             this.altText = altText;
+            this.loading = loading && initialImage == null;
+            this.failed = false;
             setOpaque(true);
+        }
+
+        void setImage(BufferedImage image) {
+            this.image = image;
+            this.loading = false;
+            this.failed = image == null;
+            repaint();
+        }
+
+        void setFailed() {
+            this.image = null;
+            this.loading = false;
+            this.failed = true;
+            repaint();
         }
 
         @Override
@@ -678,7 +742,10 @@ public class GaleriPage extends JFrame {
                 if (image == null) {
                     g2.setColor(CardPaket.COLOR_MUTED_TEXT);
                     g2.setFont(new Font("SansSerif", Font.PLAIN, 14));
-                    String msg = "Gambar tidak tersedia: " + (altText != null ? altText : "");
+                    String msg = loading
+                            ? "Memuat pratinjau gambar..."
+                            : (failed ? "Gagal memuat gambar: " : "Gambar tidak tersedia: ")
+                                    + (altText != null ? altText : "");
                     int sw = g2.getFontMetrics().stringWidth(msg);
                     g2.drawString(msg, (getWidth() - sw) / 2, getHeight() / 2);
                     return;

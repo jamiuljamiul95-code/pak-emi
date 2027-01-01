@@ -18,17 +18,14 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
-import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
-import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -66,9 +63,10 @@ public class CardPaket extends JPanel {
         setPreferredSize(new Dimension(320, 480));
         setMinimumSize(new Dimension(260, 440));
 
-        // 1. Gambar Paket
-        ImagePanel imagePanel = new ImagePanel(loadImage(paket.getGambarPath()), paket.getNamaPaket());
+        // 1. Gambar Paket (asinkron + LRU cache, tidak memblokir EDT)
+        ImagePanel imagePanel = new ImagePanel(paket.getNamaPaket());
         imagePanel.setPreferredSize(new Dimension(292, IMAGE_HEIGHT));
+        ImageCacheUtil.loadIntoImagePanel(paket.getGambarPath(), 420, 260, imagePanel);
         add(imagePanel, BorderLayout.NORTH);
 
         // 2. Konten Utama
@@ -217,32 +215,11 @@ public class CardPaket extends JPanel {
     }
 
     /**
-     * Memuat file gambar lokal secara aman dengan fallback path saat project
-     * dijalankan dari root repository maupun dari dalam folder FotoStudio/.
+     * Memuat file gambar lokal melalui {@link ImageCacheUtil} (batas cache LRU + downscale proporsional).
+     * Untuk tampilan Swing, utamakan {@link ImageCacheUtil#loadIntoImagePanel}.
      */
     public static BufferedImage loadImage(String relativePath) {
-        if (relativePath == null || relativePath.isBlank()) {
-            return null;
-        }
-        String normalized = relativePath.trim().replace('\\', '/');
-        if (normalized.contains("..")) {
-            return null;
-        }
-
-        Path[] candidates = new Path[] {
-            Path.of(normalized),
-            Path.of("FotoStudio", normalized)
-        };
-        for (Path candidate : candidates) {
-            if (Files.isRegularFile(candidate)) {
-                try {
-                    return ImageIO.read(candidate.toFile());
-                } catch (IOException ignored) {
-                    return null;
-                }
-            }
-        }
-        return null;
+        return ImageCacheUtil.loadSync(relativePath, 640, 480);
     }
 
     public static String escapeHtml(String text) {
@@ -256,17 +233,64 @@ public class CardPaket extends JPanel {
     }
 
     /**
-     * Panel gambar dengan sudut membulat dan scale crop proporsional (cover).
+     * Panel gambar dengan sudut membulat, scale crop proporsional (cover),
+     * serta dukungan placeholder LOADING dan FAILED.
      */
     public static class ImagePanel extends JPanel {
 
-        private final BufferedImage image;
+        public enum LoadState {
+            LOADING, LOADED, FAILED
+        }
+
+        private final AtomicLong loadToken = new AtomicLong(0L);
+        private BufferedImage image;
+        private LoadState state;
         private final String fallbackTitle;
 
-        public ImagePanel(BufferedImage image, String fallbackTitle) {
-            this.image = image;
+        /** Konstruktor untuk pemuatan asinkron (awal berstatus LOADING). */
+        public ImagePanel(String fallbackTitle) {
+            this.image = null;
+            this.state = LoadState.LOADING;
             this.fallbackTitle = fallbackTitle != null ? fallbackTitle : "FotoStudio";
             setOpaque(false);
+        }
+
+        /** Konstruktor kompatibilitas untuk gambar yang sudah siap ditampilkan. */
+        public ImagePanel(BufferedImage image, String fallbackTitle) {
+            this.image = image;
+            this.state = image != null ? LoadState.LOADED : LoadState.FAILED;
+            this.fallbackTitle = fallbackTitle != null ? fallbackTitle : "FotoStudio";
+            setOpaque(false);
+        }
+
+        public long nextLoadToken() {
+            return loadToken.incrementAndGet();
+        }
+
+        public boolean isCurrentToken(long token) {
+            return loadToken.get() == token;
+        }
+
+        public BufferedImage getImage() {
+            return image;
+        }
+
+        public void setImage(BufferedImage image) {
+            this.image = image;
+            this.state = image != null ? LoadState.LOADED : LoadState.FAILED;
+            repaint();
+        }
+
+        public void setLoading() {
+            this.image = null;
+            this.state = LoadState.LOADING;
+            repaint();
+        }
+
+        public void setFailed() {
+            this.image = null;
+            this.state = LoadState.FAILED;
+            repaint();
         }
 
         @Override
@@ -282,7 +306,7 @@ public class CardPaket extends JPanel {
                 RoundRectangle2D clip = new RoundRectangle2D.Double(0, 0, w, h, 12, 12);
                 g2.setClip(clip);
 
-                if (image != null) {
+                if (state == LoadState.LOADED && image != null) {
                     double imgRatio = (double) image.getWidth() / image.getHeight();
                     double boxRatio = (double) w / Math.max(h, 1);
                     int drawW;
@@ -309,7 +333,9 @@ public class CardPaket extends JPanel {
                     g2.setFont(new Font("SansSerif", Font.PLAIN, 12));
                     g2.setColor(COLOR_MUTED_TEXT);
                     FontMetrics fmSub = g2.getFontMetrics();
-                    String msg = fallbackTitle + " (gambar tidak ditemukan)";
+                    String msg = state == LoadState.LOADING
+                            ? "Memuat gambar..."
+                            : fallbackTitle + " (gambar tidak ditemukan)";
                     g2.drawString(msg, Math.max(8, (w - fmSub.stringWidth(msg)) / 2), h / 2 + 40);
                 }
             } finally {

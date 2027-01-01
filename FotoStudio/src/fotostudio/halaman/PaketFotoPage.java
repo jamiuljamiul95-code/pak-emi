@@ -14,9 +14,9 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import fotostudio.komponen.ImageCacheUtil;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
-import java.awt.image.BufferedImage;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -355,9 +355,9 @@ public class PaketFotoPage extends JFrame {
         root.setBackground(CardPaket.COLOR_CREAM);
         root.setBorder(new EmptyBorder(20, 22, 20, 22));
 
-        BufferedImage img = CardPaket.loadImage(paket.getGambarPath());
-        ImagePanel imgPanel = new ImagePanel(img, paket.getNamaPaket());
+        ImagePanel imgPanel = new ImagePanel(paket.getNamaPaket());
         imgPanel.setPreferredSize(new Dimension(540, 230));
+        ImageCacheUtil.loadIntoImagePanel(paket.getGambarPath(), 720, 340, imgPanel);
         root.add(imgPanel, BorderLayout.NORTH);
 
         JPanel body = new JPanel();
