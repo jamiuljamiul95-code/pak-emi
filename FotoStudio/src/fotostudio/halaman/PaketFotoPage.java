@@ -13,6 +13,7 @@ import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -30,6 +31,8 @@ import java.awt.Window;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.lang.ref.WeakReference;
@@ -64,9 +67,12 @@ import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.border.EmptyBorder;
 import javax.swing.text.BadLocationException;
+import javax.swing.text.DefaultCaret;
+import javax.swing.text.JTextComponent;
 import javax.swing.text.SimpleAttributeSet;
 import javax.swing.text.StyleConstants;
 import javax.swing.text.StyledDocument;
+import javax.swing.text.View;
 
 /**
  * Panel Beranda FotoStudio (kartu {@code BERANDA} di {@link MainFrame}) bergaya <b>Modern Elegant</b>:
@@ -120,7 +126,7 @@ public class PaketFotoPage extends JPanel {
     private final List<CardPaket> cachedCards = new ArrayList<>();
     private int lastColumnCount = -1;
     private boolean lastWideLayout = true;
-    private boolean initialScrollResetDone = false;
+    private boolean keepTopOnInitialLoad = true;
     private boolean packagesBusy = false;
     private boolean pendingPackagesReload = false;
 
@@ -304,7 +310,8 @@ public class PaketFotoPage extends JPanel {
         JTextArea txtBrandSub = createWrappedArea(
                 "Studio fotografi modern untuk momen spesial Anda.",
                 StudioTheme.fontSmall(12),
-                StudioTheme.COLOR_TEXT_MUTED_ON_DARK
+                StudioTheme.COLOR_TEXT_MUTED_ON_DARK,
+                160
         );
         colBrand.add(lblFooterBrand);
         colBrand.add(Box.createVerticalStrut(6));
@@ -363,6 +370,13 @@ public class PaketFotoPage extends JPanel {
         scrollPane.getViewport().setBackground(StudioTheme.COLOR_CREAM);
         scrollPane.getVerticalScrollBar().setUnitIncrement(18);
         scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        scrollPane.addMouseWheelListener(e -> keepTopOnInitialLoad = false);
+        scrollPane.getVerticalScrollBar().addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                keepTopOnInitialLoad = false;
+            }
+        });
         add(scrollPane, BorderLayout.CENTER);
 
         // Listener responsif (900x600, 1000x700, 1280x800, maximized)
@@ -380,6 +394,7 @@ public class PaketFotoPage extends JPanel {
                 if (cols != lastColumnCount) {
                     relayoutPackageGrid();
                 }
+                scheduleInitialTopResetIfNeeded();
             }
         });
 
@@ -423,10 +438,7 @@ public class PaketFotoPage extends JPanel {
                                     + cause.getMessage()
                     );
                 }
-                if (!initialScrollResetDone) {
-                    initialScrollResetDone = true;
-                    scrollToTop();
-                }
+                scheduleInitialTopResetIfNeeded();
                 if (pendingPackagesReload) {
                     pendingPackagesReload = false;
                     loadActivePackages();
@@ -479,6 +491,7 @@ public class PaketFotoPage extends JPanel {
                     }
                     footerPanel.revalidate();
                     footerPanel.repaint();
+                    scheduleInitialTopResetIfNeeded();
                 } catch (Exception ignored) {
                     // Tetap tampilkan TEXT_UNAVAILABLE tanpa memicu error UI
                 }
@@ -853,18 +866,39 @@ public class PaketFotoPage extends JPanel {
     /** Menggulirkan tampilan Beranda ke posisi paling atas. */
     public void scrollToTop() {
         SwingUtilities.invokeLater(() -> {
-            scrollPane.getViewport().setViewPosition(new Point(0, 0));
-            scrollPane.getVerticalScrollBar().setValue(0);
+            resetScrollToTopNow();
+            SwingUtilities.invokeLater(this::resetScrollToTopNow);
         });
     }
 
     /** Menggulirkan tampilan Beranda menuju bagian Paket Foto. */
     public void scrollToPaketSection() {
+        keepTopOnInitialLoad = false;
         SwingUtilities.invokeLater(() -> {
+            keepTopOnInitialLoad = false;
+            if (!contentPanel.isValid()) {
+                contentPanel.validate();
+            }
             int y = Math.max(0, paketSectionWrap.getY() - 6);
             int max = Math.max(0, contentPanel.getHeight() - scrollPane.getViewport().getHeight());
             scrollPane.getVerticalScrollBar().setValue(Math.min(y, max));
         });
+    }
+
+    private void scheduleInitialTopResetIfNeeded() {
+        if (!keepTopOnInitialLoad) {
+            return;
+        }
+        SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
+            if (keepTopOnInitialLoad) {
+                resetScrollToTopNow();
+            }
+        }));
+    }
+
+    private void resetScrollToTopNow() {
+        scrollPane.getViewport().setViewPosition(new Point(0, 0));
+        scrollPane.getVerticalScrollBar().setValue(0);
     }
 
     private JFrame resolveHostFrame() {
@@ -927,8 +961,8 @@ public class PaketFotoPage extends JPanel {
         body.setOpaque(false);
         body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
 
-        JTextArea txtStepTitle = createWrappedArea(title, StudioTheme.fontHeading(16), StudioTheme.COLOR_TEXT_DARK);
-        JTextArea txtStepDesc = createWrappedArea(description, StudioTheme.fontSmall(12), StudioTheme.COLOR_TEXT_MUTED);
+        JTextArea txtStepTitle = createWrappedArea(title, StudioTheme.fontHeading(16), StudioTheme.COLOR_TEXT_DARK, 160);
+        JTextArea txtStepDesc = createWrappedArea(description, StudioTheme.fontSmall(12), StudioTheme.COLOR_TEXT_MUTED, 160);
 
         body.add(txtStepTitle);
         body.add(Box.createVerticalStrut(6));
@@ -956,19 +990,12 @@ public class PaketFotoPage extends JPanel {
     }
 
     private JTextArea createFooterValueArea(String initialText) {
-        return createWrappedArea(initialText, StudioTheme.fontBody(13), StudioTheme.COLOR_TEXT_ON_DARK);
+        return createWrappedArea(initialText, StudioTheme.fontBody(13), StudioTheme.COLOR_TEXT_ON_DARK, 160);
     }
 
     private JTextPane createHeroHeadlinePane(int fontSize) {
-        JTextPane pane = new JTextPane();
-        pane.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
-        pane.setOpaque(false);
-        pane.setEditable(false);
-        pane.setFocusable(false);
-        pane.setBorder(null);
+        WrappedTextPane pane = new WrappedTextPane(260);
         pane.setAlignmentX(LEFT_ALIGNMENT);
-        pane.setMinimumSize(new Dimension(10, 10));
-        pane.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
         populateHeroHeadline(pane, fontSize);
         return pane;
     }
@@ -995,47 +1022,203 @@ public class PaketFotoPage extends JPanel {
 
             doc.insertString(doc.getLength(), "Booking Studio Foto Lebih ", darkAttr);
             doc.insertString(doc.getLength(), "Mudah & Praktis", roseAttr);
-            pane.setCaretPosition(0);
         } catch (BadLocationException ignored) {
             pane.setText("Booking Studio Foto Lebih Mudah & Praktis");
         }
     }
 
     private JTextArea createWrappedArea(String text, Font font, Color color) {
-        JTextArea area = new JTextArea(text != null ? text : "");
-        area.setFont(font);
-        area.setForeground(color);
-        area.setOpaque(false);
-        area.setEditable(false);
-        area.setFocusable(false);
-        area.setLineWrap(true);
-        area.setWrapStyleWord(true);
-        area.setBorder(null);
-        area.setAlignmentX(LEFT_ALIGNMENT);
-        area.setMinimumSize(new Dimension(10, 10));
-        area.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-        area.setCaretPosition(0);
-        return area;
+        return createWrappedArea(text, font, color, 220);
+    }
+
+    private JTextArea createWrappedArea(String text, Font font, Color color, int defaultWrapWidth) {
+        return new WrappedTextArea(text, font, color, defaultWrapWidth);
     }
 
     private JTextPane createCenteredWrappedPane(String text, Font font, Color color) {
-        JTextPane pane = new JTextPane();
-        pane.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
+        WrappedTextPane pane = new WrappedTextPane(320);
         pane.setText(text != null ? text : "");
         pane.setFont(font);
         pane.setForeground(color);
-        pane.setOpaque(false);
-        pane.setEditable(false);
-        pane.setFocusable(false);
-        pane.setBorder(null);
-        pane.setMinimumSize(new Dimension(10, 10));
-        pane.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
         StyledDocument doc = pane.getStyledDocument();
         SimpleAttributeSet center = new SimpleAttributeSet();
         StyleConstants.setAlignment(center, StyleConstants.ALIGN_CENTER);
         doc.setParagraphAttributes(0, doc.getLength(), center, false);
-        pane.setCaretPosition(0);
         return pane;
+    }
+
+    private static void disableCaretAutoScroll(JTextComponent comp) {
+        if (comp != null && comp.getCaret() instanceof DefaultCaret caret) {
+            caret.setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+        }
+    }
+
+    /**
+     * JTextArea read-only yang menghitung tinggi wrap sesuai lebar kontainer aktual
+     * tanpa menggelembungkan preferredWidth atau memicu scrollRectToVisible via DefaultCaret.
+     */
+    private static final class WrappedTextArea extends JTextArea {
+
+        private final int defaultWrapWidth;
+        private int lastMeasuredWidth = -1;
+        private boolean measuring = false;
+        private boolean revalidateScheduled = false;
+
+        WrappedTextArea(String text, Font font, Color color, int defaultWrapWidth) {
+            super(text != null ? text : "");
+            this.defaultWrapWidth = Math.max(80, defaultWrapWidth);
+            setFont(font);
+            setForeground(color);
+            setOpaque(false);
+            setEditable(false);
+            setFocusable(false);
+            setLineWrap(true);
+            setWrapStyleWord(true);
+            setBorder(null);
+            setAlignmentX(LEFT_ALIGNMENT);
+            disableCaretAutoScroll(this);
+        }
+
+        @Override
+        public void revalidate() {
+            if (!measuring) {
+                super.revalidate();
+            }
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int targetW = getWidth() > 0 ? getWidth() : defaultWrapWidth;
+            Insets ins = getInsets();
+            float innerW = Math.max(40f, (float) (targetW - ins.left - ins.right));
+
+            FontMetrics fm = getFontMetrics(getFont());
+            int minLineH = fm != null ? fm.getHeight() : 16;
+            int prefH;
+
+            measuring = true;
+            try {
+                View rootView = getUI().getRootView(this);
+                rootView.setSize(innerW, Float.MAX_VALUE);
+                prefH = (int) Math.ceil(rootView.getPreferredSpan(View.Y_AXIS)) + ins.top + ins.bottom + 2;
+            } finally {
+                measuring = false;
+            }
+
+            prefH = Math.max(prefH, minLineH + ins.top + ins.bottom);
+            return new Dimension(Math.min(targetW, defaultWrapWidth), prefH);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(Math.min(40, pref.width), pref.height);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(Integer.MAX_VALUE, pref.height);
+        }
+
+        @Override
+        public void setBounds(int x, int y, int width, int height) {
+            super.setBounds(x, y, width, height);
+            if (width > 0 && width != lastMeasuredWidth) {
+                lastMeasuredWidth = width;
+                if (!revalidateScheduled) {
+                    revalidateScheduled = true;
+                    SwingUtilities.invokeLater(() -> {
+                        revalidateScheduled = false;
+                        Container parent = getParent();
+                        if (parent != null) {
+                            revalidate();
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    /**
+     * JTextPane read-only dengan lebar aman dan tinggi wrap dinamis tanpa auto-scroll caret.
+     */
+    private static final class WrappedTextPane extends JTextPane {
+
+        private final int defaultWrapWidth;
+        private int lastMeasuredWidth = -1;
+        private boolean measuring = false;
+        private boolean revalidateScheduled = false;
+
+        WrappedTextPane(int defaultWrapWidth) {
+            this.defaultWrapWidth = Math.max(80, defaultWrapWidth);
+            putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
+            setOpaque(false);
+            setEditable(false);
+            setFocusable(false);
+            setBorder(null);
+            disableCaretAutoScroll(this);
+        }
+
+        @Override
+        public void revalidate() {
+            if (!measuring) {
+                super.revalidate();
+            }
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int targetW = getWidth() > 0 ? getWidth() : defaultWrapWidth;
+            Insets ins = getInsets();
+            float innerW = Math.max(40f, (float) (targetW - ins.left - ins.right));
+
+            FontMetrics fm = getFontMetrics(getFont());
+            int minLineH = fm != null ? fm.getHeight() : 20;
+            int prefH;
+
+            measuring = true;
+            try {
+                View rootView = getUI().getRootView(this);
+                rootView.setSize(innerW, Float.MAX_VALUE);
+                prefH = (int) Math.ceil(rootView.getPreferredSpan(View.Y_AXIS)) + ins.top + ins.bottom + 4;
+            } finally {
+                measuring = false;
+            }
+
+            prefH = Math.max(prefH, minLineH + ins.top + ins.bottom);
+            return new Dimension(Math.min(targetW, defaultWrapWidth), prefH);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(Math.min(40, pref.width), pref.height);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(Integer.MAX_VALUE, pref.height);
+        }
+
+        @Override
+        public void setBounds(int x, int y, int width, int height) {
+            super.setBounds(x, y, width, height);
+            if (width > 0 && width != lastMeasuredWidth) {
+                lastMeasuredWidth = width;
+                if (!revalidateScheduled) {
+                    revalidateScheduled = true;
+                    SwingUtilities.invokeLater(() -> {
+                        revalidateScheduled = false;
+                        Container parent = getParent();
+                        if (parent != null) {
+                            revalidate();
+                        }
+                    });
+                }
+            }
+        }
     }
 
     /**

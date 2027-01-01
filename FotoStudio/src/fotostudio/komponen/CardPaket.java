@@ -3,6 +3,7 @@ package fotostudio.komponen;
 import Entity.PaketFoto;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Container;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
@@ -10,6 +11,7 @@ import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridLayout;
+import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -31,7 +33,10 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
+import javax.swing.text.DefaultCaret;
+import javax.swing.text.View;
 
 /**
  * Komponen kartu reusable bergaya <b>Modern Elegant</b> untuk menampilkan satu {@link PaketFoto}.
@@ -61,7 +66,6 @@ public class CardPaket extends JPanel {
         setOpaque(false);
         setLayout(new BorderLayout(0, 0));
         setBorder(new EmptyBorder(14, 14, 16, 14));
-        setMinimumSize(new Dimension(220, 420));
 
         String namaPaket = (paket != null && paket.getNamaPaket() != null && !paket.getNamaPaket().isBlank())
                 ? paket.getNamaPaket().trim()
@@ -76,6 +80,7 @@ public class CardPaket extends JPanel {
         // 1. Foto Paket Dominan di bagian atas kartu
         ImagePanel imagePanel = new ImagePanel(namaPaket);
         imagePanel.setPreferredSize(new Dimension(260, IMAGE_HEIGHT));
+        imagePanel.setMinimumSize(new Dimension(180, IMAGE_HEIGHT));
         ImageCacheUtil.loadIntoImagePanel(gambarPath, 520, 360, imagePanel);
         add(imagePanel, BorderLayout.NORTH);
 
@@ -83,7 +88,7 @@ public class CardPaket extends JPanel {
         JPanel body = new JPanel();
         body.setOpaque(false);
         body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
-        body.setBorder(new EmptyBorder(14, 4, 14, 4));
+        body.setBorder(new EmptyBorder(14, 4, 16, 4));
 
         JTextArea txtNama = createWrappedText(namaPaket, StudioTheme.fontHeading(20), COLOR_DARK_TEXT);
         body.add(txtNama);
@@ -126,10 +131,11 @@ public class CardPaket extends JPanel {
 
         List<String> fasilitasList = splitFasilitas(fasilitasRaw);
         if (fasilitasList.isEmpty()) {
-            JLabel emptyFas = new JLabel("Termasuk sesi foto studio profesional");
-            emptyFas.setFont(StudioTheme.fontSmall(12));
-            emptyFas.setForeground(COLOR_MUTED_TEXT);
-            emptyFas.setAlignmentX(LEFT_ALIGNMENT);
+            JTextArea emptyFas = createWrappedText(
+                    "Termasuk sesi foto studio profesional",
+                    StudioTheme.fontSmall(12),
+                    COLOR_MUTED_TEXT
+            );
             fasilitasPanel.add(emptyFas);
         } else {
             int shown = Math.min(fasilitasList.size(), MAX_PREVIEW_FACILITIES);
@@ -157,6 +163,7 @@ public class CardPaket extends JPanel {
 
         RoundedButton btnDetail = StudioTheme.createSecondaryButton("Lihat Detail");
         btnDetail.setPreferredSize(new Dimension(110, 38));
+        btnDetail.setMinimumSize(new Dimension(90, 38));
         btnDetail.addActionListener(e -> {
             if (onDetail != null && paket != null) {
                 onDetail.accept(paket);
@@ -165,6 +172,7 @@ public class CardPaket extends JPanel {
 
         RoundedButton btnPesan = StudioTheme.createAccentButton("Booking");
         btnPesan.setPreferredSize(new Dimension(110, 38));
+        btnPesan.setMinimumSize(new Dimension(90, 38));
         btnPesan.addActionListener(e -> {
             if (onBook != null && paket != null) {
                 onBook.accept(paket);
@@ -193,19 +201,7 @@ public class CardPaket extends JPanel {
     }
 
     private JTextArea createWrappedText(String text, Font font, Color color) {
-        JTextArea area = new JTextArea(text != null ? text : "");
-        area.setFont(font);
-        area.setForeground(color);
-        area.setOpaque(false);
-        area.setEditable(false);
-        area.setFocusable(false);
-        area.setLineWrap(true);
-        area.setWrapStyleWord(true);
-        area.setBorder(null);
-        area.setAlignmentX(LEFT_ALIGNMENT);
-        area.setMinimumSize(new Dimension(10, 10));
-        area.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
-        return area;
+        return new WrappedTextArea(text, font, color, 240);
     }
 
     private static String truncateText(String text, int maxLen) {
@@ -213,6 +209,95 @@ public class CardPaket extends JPanel {
             return text != null ? text : "";
         }
         return text.substring(0, Math.max(0, maxLen - 3)).trim() + "...";
+    }
+
+    /**
+     * JTextArea read-only yang menghitung tinggi wrap sesuai lebar kolom aktual tanpa
+     * menggelembungkan preferredWidth atau menggeser posisi scroll lewat DefaultCaret.
+     */
+    private static final class WrappedTextArea extends JTextArea {
+
+        private final int defaultWrapWidth;
+        private int lastMeasuredWidth = -1;
+        private boolean measuring = false;
+        private boolean revalidateScheduled = false;
+
+        WrappedTextArea(String text, Font font, Color color, int defaultWrapWidth) {
+            super(text != null ? text : "");
+            this.defaultWrapWidth = Math.max(80, defaultWrapWidth);
+            setFont(font);
+            setForeground(color);
+            setOpaque(false);
+            setEditable(false);
+            setFocusable(false);
+            setLineWrap(true);
+            setWrapStyleWord(true);
+            setBorder(null);
+            setAlignmentX(LEFT_ALIGNMENT);
+            if (getCaret() instanceof DefaultCaret caret) {
+                caret.setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+            }
+        }
+
+        @Override
+        public void revalidate() {
+            if (!measuring) {
+                super.revalidate();
+            }
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int targetW = getWidth() > 0 ? getWidth() : defaultWrapWidth;
+            Insets ins = getInsets();
+            float innerW = Math.max(40f, (float) (targetW - ins.left - ins.right));
+
+            FontMetrics fm = getFontMetrics(getFont());
+            int minLineH = fm != null ? fm.getHeight() : 16;
+            int prefH;
+
+            measuring = true;
+            try {
+                View rootView = getUI().getRootView(this);
+                rootView.setSize(innerW, Float.MAX_VALUE);
+                prefH = (int) Math.ceil(rootView.getPreferredSpan(View.Y_AXIS)) + ins.top + ins.bottom + 2;
+            } finally {
+                measuring = false;
+            }
+
+            prefH = Math.max(prefH, minLineH + ins.top + ins.bottom);
+            return new Dimension(Math.min(targetW, defaultWrapWidth), prefH);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(Math.min(40, pref.width), pref.height);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(Integer.MAX_VALUE, pref.height);
+        }
+
+        @Override
+        public void setBounds(int x, int y, int width, int height) {
+            super.setBounds(x, y, width, height);
+            if (width > 0 && width != lastMeasuredWidth) {
+                lastMeasuredWidth = width;
+                if (!revalidateScheduled) {
+                    revalidateScheduled = true;
+                    SwingUtilities.invokeLater(() -> {
+                        revalidateScheduled = false;
+                        Container parent = getParent();
+                        if (parent != null) {
+                            revalidate();
+                        }
+                    });
+                }
+            }
+        }
     }
 
     @Override
