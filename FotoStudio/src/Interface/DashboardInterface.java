@@ -19,16 +19,32 @@ public interface DashboardInterface {
         private final int bookingDiterima;
         private final int totalPelanggan;
         private final BigDecimal totalPendapatan;
+        private final BigDecimal totalPembayaranMasuk;
+        private final BigDecimal totalRefundSelesai;
         private final int pembayaranMenungguVerifikasi;
+        private final int refundDiproses;
 
         public StatistikDashboard(int totalBooking, int bookingMenungguKonfirmasi, int bookingDiterima,
-                                  int totalPelanggan, BigDecimal totalPendapatan, int pembayaranMenungguVerifikasi) {
+                                  int totalPelanggan, BigDecimal totalPendapatan,
+                                  int pembayaranMenungguVerifikasi) {
+            this(totalBooking, bookingMenungguKonfirmasi, bookingDiterima, totalPelanggan,
+                    totalPendapatan, totalPendapatan, BigDecimal.ZERO,
+                    pembayaranMenungguVerifikasi, 0);
+        }
+
+        public StatistikDashboard(int totalBooking, int bookingMenungguKonfirmasi, int bookingDiterima,
+                                  int totalPelanggan, BigDecimal totalPendapatan,
+                                  BigDecimal totalPembayaranMasuk, BigDecimal totalRefundSelesai,
+                                  int pembayaranMenungguVerifikasi, int refundDiproses) {
             this.totalBooking = totalBooking;
             this.bookingMenungguKonfirmasi = bookingMenungguKonfirmasi;
             this.bookingDiterima = bookingDiterima;
             this.totalPelanggan = totalPelanggan;
             this.totalPendapatan = totalPendapatan != null ? totalPendapatan : BigDecimal.ZERO;
+            this.totalPembayaranMasuk = totalPembayaranMasuk != null ? totalPembayaranMasuk : BigDecimal.ZERO;
+            this.totalRefundSelesai = totalRefundSelesai != null ? totalRefundSelesai : BigDecimal.ZERO;
             this.pembayaranMenungguVerifikasi = pembayaranMenungguVerifikasi;
+            this.refundDiproses = refundDiproses;
         }
 
         public int getTotalBooking() {
@@ -47,12 +63,69 @@ public interface DashboardInterface {
             return totalPelanggan;
         }
 
+        /** Pendapatan bersih: Total Pembayaran Terverifikasi - Total Refund Selesai. */
         public BigDecimal getTotalPendapatan() {
             return totalPendapatan;
         }
 
+        public BigDecimal getTotalPembayaranMasuk() {
+            return totalPembayaranMasuk;
+        }
+
+        public BigDecimal getTotalRefundSelesai() {
+            return totalRefundSelesai;
+        }
+
         public int getPembayaranMenungguVerifikasi() {
             return pembayaranMenungguVerifikasi;
+        }
+
+        public int getRefundDiproses() {
+            return refundDiproses;
+        }
+    }
+
+    /** Hasil eksekusi penolakan atau pembatalan booking oleh admin. */
+    final class HasilPembatalan {
+        private final boolean adaRefund;
+        private final Integer idRefund;
+        private final BigDecimal totalTerbayar;
+        private final BigDecimal persentaseRefund;
+        private final BigDecimal nominalRefund;
+        private final String statusRefund;
+
+        public HasilPembatalan(boolean adaRefund, Integer idRefund, BigDecimal totalTerbayar,
+                               BigDecimal persentaseRefund, BigDecimal nominalRefund, String statusRefund) {
+            this.adaRefund = adaRefund;
+            this.idRefund = idRefund;
+            this.totalTerbayar = totalTerbayar != null ? totalTerbayar : BigDecimal.ZERO;
+            this.persentaseRefund = persentaseRefund != null ? persentaseRefund : BigDecimal.ZERO;
+            this.nominalRefund = nominalRefund != null ? nominalRefund : BigDecimal.ZERO;
+            this.statusRefund = statusRefund;
+        }
+
+        public boolean isAdaRefund() {
+            return adaRefund;
+        }
+
+        public Integer getIdRefund() {
+            return idRefund;
+        }
+
+        public BigDecimal getTotalTerbayar() {
+            return totalTerbayar;
+        }
+
+        public BigDecimal getPersentaseRefund() {
+            return persentaseRefund;
+        }
+
+        public BigDecimal getNominalRefund() {
+            return nominalRefund;
+        }
+
+        public String getStatusRefund() {
+            return statusRefund;
         }
     }
 
@@ -220,21 +293,32 @@ public interface DashboardInterface {
     List<AktivitasItem> getAktivitasTerbaru(int limit) throws SQLException;
 
     /**
-     * Menerima booking secara transaksional.
-     * Hanya diperbolehkan jika status pembayaran sudah {@code DP_TERVERIFIKASI} atau {@code LUNAS}.
+     * Menolak booking beserta alasan wajib secara transaksional menggunakan persentase refund
+     * default dari tabel {@code pengaturan}.
+     * Jika booking sudah memiliki pembayaran {@code DISETUJUI}, catatan refund dibuat otomatis.
      */
-    void terimaBooking(int idBooking, int idAdmin) throws SQLException;
+    HasilPembatalan tolakBooking(int idBooking, int idAdmin, String alasan) throws SQLException;
 
     /**
-     * Menolak booking beserta alasan wajib secara transaksional:
-     * mengubah {@code status_booking = 'DITOLAK'}, melepaskan slot jadwal, menolak bukti yang masih menunggu,
-     * dan mencatat {@code activity_log} serta {@code notifikasi}.
+     * Menolak booking beserta alasan wajib dan persentase refund opsional (0–100).
+     * Jika {@code persentaseRefund} bernilai {@code null}, digunakan nilai default dari {@code pengaturan}.
      */
-    void tolakBooking(int idBooking, int idAdmin, String alasan) throws SQLException;
+    HasilPembatalan tolakBooking(int idBooking, int idAdmin, String alasan, BigDecimal persentaseRefund)
+            throws SQLException;
+
+    /**
+     * Membatalkan booking (termasuk booking yang sebelumnya sudah {@code DITERIMA}) beserta alasan wajib.
+     * Bila booking sudah memiliki pembayaran {@code DISETUJUI}, otomatis membuat baris refund
+     * berstatus {@code DIPROSES} dan mengubah {@code status_pembayaran} ke {@code REFUND_DIPROSES}.
+     * Slot jadwal dilepaskan dalam transaksi JDBC yang sama tanpa menghapus riwayat pembayaran.
+     */
+    HasilPembatalan batalkanBooking(int idBooking, int idAdmin, String alasan, BigDecimal persentaseRefund)
+            throws SQLException;
 
     /**
      * Menandai booking sebagai {@code SELESAI} secara transaksional.
-     * Hanya diperbolehkan apabila {@code status_booking = 'DITERIMA'} dan {@code status_pembayaran = 'LUNAS'}.
+     * Hanya diperbolehkan apabila {@code status_booking = 'DITERIMA'}, {@code status_pembayaran = 'LUNAS'},
+     * total pembayaran terverifikasi memenuhi harga paket, dan waktu selesai sesi (WITA) sudah terlewati.
      */
     void tandaiBookingSelesai(int idBooking, int idAdmin) throws SQLException;
 }

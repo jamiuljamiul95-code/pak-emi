@@ -29,6 +29,14 @@ Tahap yang selesai:
   - Fitur **Catat Pelunasan** atomik (`PembayaranImple.catatPelunasan()`): hanya untuk booking `DP_TERVERIFIKASI` non-final, menghitung sisa langsung dari DB (`total_harga - SUM(DISETUJUI)`), mencegah overpayment/duplikasi, mencatat baris `pembayaran` (`PELUNASAN`) + `transaksi`, dan mengubah `status_pembayaran` menjadi `LUNAS` saat total terbayar tepat sama dengan `total_harga`.
   - Fitur **Tandai Selesai** atomik (`DashboardImple.tandaiBookingSelesai()`): hanya untuk booking `DITERIMA` dan `LUNAS` disertai verifikasi total pembayaran di DB, serta bersifat final.
   - Modal **Detail Booking** *Dark Elegant* di `DashboardAdmin` menampilkan status booking/pembayaran, alasan penolakan, ringkasan keuangan, tab riwayat pembayaran & transaksi, preview bukti aman (termasuk penanda `DICATAT_ADMIN`), serta tombol aksi kontekstual `Catat Pelunasan` dan `Tandai Selesai`.
+- **Tahap 8 — Pembatalan Booking & Refund**:
+  - `RefundInterface` & `RefundImple`: daftar refund berfilter (kata kunci + status), detail refund, pembacaan default `persentase_refund` dari tabel `pengaturan` (50%), serta penyelesaian refund atomik (`selesaikanRefund()`).
+  - `DashboardImple.batalkanBooking()` & `tolakBooking()` berjalan dalam satu transaksi JDBC: alasan wajib, menolak bukti pembayaran yang masih menggantung, otomatis membuat baris `refund` berstatus `DIPROSES` dan mengubah `status_pembayaran = 'REFUND_DIPROSES'` bila sudah ada pembayaran `DISETUJUI`, mencegah duplikasi refund, serta melepas slot jadwal tanpa menghapus riwayat booking/pembayaran.
+  - `RefundImple.selesaikanRefund()`: memvalidasi `status_refund == 'DIPROSES'` dan `id_transaksi IS NULL`, mencatat baris `transaksi` (`REFUND`, `BERHASIL`), memperbarui `refund` ke `SELESAI` beserta `processed_at`, mengubah `booking.status_pembayaran` ke `REFUND_SELESAI` bila tidak ada refund terbuka lain, serta aman dari klik/proses ulang.
+  - **Pendapatan Bersih Dashboard** (`DashboardImple.getStatistik()` & `getGrafikPendapatanBulanan()`): dihitung sebagai `SUM(pembayaran.nominal_dibayar WHERE status_verifikasi = 'DISETUJUI') - SUM(refund.nominal_refund WHERE status_refund = 'SELESAI')` sehingga bebas double-counting dan refund `DIPROSES` belum mengurangi pendapatan aktual.
+  - **Validasi Waktu Selesai Sesi (`DashboardImple.tandaiBookingSelesai()`)**: menghitung waktu selesai sesi dari `tanggal_pemotretan + jam_mulai + paket_foto.durasi_menit` pada zona waktu `Asia/Makassar` (WITA) dan menolak penyelesaian sebelum sesi berakhir dengan pesan `"Booking belum dapat diselesaikan karena sesi pemotretan belum berakhir."`.
+  - **Tombol `Terima Booking` dihapus** (termasuk `DashboardInterface.terimaBooking` & `DashboardImple.terimaBooking`) karena persetujuan DP sudah otomatis menerima booking secara atomik.
+  - Halaman **Kelola Refund**, badge status berwarna, modal **Detail Refund**, dialog konfirmasi **Batalkan/Tolak Booking** (dengan pratinjau nominal refund real-time), tab **Riwayat Refund** pada Detail Booking, serta sanitasi pesan error (`formatUserError`) agar error SQL mentah tidak ditampilkan ke pengguna.
 
 > **Catatan Kejujuran Teknis**:
 > 1. Lingkungan pembuatan project ini tidak memiliki `javac`/JDK, MySQL server, maupun Apache NetBeans. Karena itu seluruh file `.java` **belum dikompilasi/diuji terhadap MySQL hidup** di sini dan perlu Anda compile/jalankan di NetBeans 31 + XAMPP lokal.
@@ -37,6 +45,8 @@ Tahap yang selesai:
 >    - Tabel `pengaturan` belum memiliki baris `batas_bayar_ulang_jam`, sehingga penolakan DP sementara menggunakan ulang `batas_bayar_jam` (`24` jam).
 >    - Kolom `pembayaran.bukti_path` masih `VARCHAR(255) NOT NULL`, sehingga pelunasan yang dicatat admin tanpa unggahan file menggunakan nilai literal `"DICATAT_ADMIN"`.
 >    - Enum `pembayaran.metode_pembayaran` hanya memiliki `('TRANSFER_BANK', 'QRIS_SIMULASI')` (belum ada `'TUNAI'`), sehingga dialog `Catat Pelunasan` hanya menawarkan metode yang sudah tersedia.
+>    - Tabel `refund` tidak memiliki kolom `metode_refund` maupun `bukti_refund_path`; metode pengembalian dana disimpan di `transaksi.metode` (`VARCHAR(40)`) saat refund ditandai `SELESAI`.
+>    - Status pada `booking.status_pembayaran` memakai `REFUND_DIPROSES` / `REFUND_SELESAI`, sedangkan `refund.status_refund` memakai `MENUNGGU` / `DIPROSES` / `SELESAI` / `DITOLAK` — keduanya dipertahankan sesuai skema yang ada.
 
 ## Struktur Folder
 ```text
