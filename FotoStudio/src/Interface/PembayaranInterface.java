@@ -52,6 +52,23 @@ public interface PembayaranInterface {
     /** Menampilkan seluruh riwayat pengajuan pembayaran untuk satu booking. */
     List<Pembayaran> findByBooking(int idBooking) throws SQLException;
 
+    /** Mengambil pengajuan pembayaran terbaru untuk satu booking (jika ada). */
+    Optional<Pembayaran> findLatestByBooking(int idBooking) throws SQLException;
+
+    /**
+     * Admin menyetujui bukti pembayaran dalam satu transaksi JDBC atomik:
+     * kunci baris pembayaran & booking, cegah verifikasi ganda/transaksi ganda,
+     * perbarui status pembayaran & booking, catat transaksi, activity_log, dan notifikasi.
+     */
+    void verifikasiSetujuiDp(int idPembayaran, int idAdmin) throws SQLException;
+
+    /**
+     * Admin menolak bukti pembayaran dengan alasan wajib dalam satu transaksi JDBC atomik:
+     * perbarui status pembayaran menjadi DITOLAK, simpan alasan penolakan, beri kesempatan
+     * pelanggan upload ulang dari halaman Cek Booking, dan catat activity_log serta notifikasi.
+     */
+    void verifikasiTolakDp(int idPembayaran, int idAdmin, String alasan) throws SQLException;
+
     /** Mengambil informasi rekening transfer bank dari tabel {@code pengaturan}. */
     InfoRekening getInfoRekening() throws SQLException;
 }

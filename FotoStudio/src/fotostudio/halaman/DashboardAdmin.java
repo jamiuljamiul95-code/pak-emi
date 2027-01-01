@@ -1,0 +1,1842 @@
+package fotostudio.halaman;
+
+import Entity.Admin;
+import Entity.Booking;
+import Entity.Booking.StatusBooking;
+import Entity.Booking.StatusPembayaran;
+import Entity.Pembayaran;
+import Entity.Pembayaran.StatusVerifikasi;
+import Imple.AdminImple;
+import Imple.BookingImple;
+import Imple.DashboardImple;
+import Imple.PembayaranImple;
+import Interface.AdminInterface;
+import Interface.BookingInterface;
+import Interface.DashboardInterface;
+import Interface.DashboardInterface.AktivitasItem;
+import Interface.DashboardInterface.AntreanPembayaranItem;
+import Interface.DashboardInterface.StatistikDashboard;
+import Interface.DashboardInterface.TitikBookingBulan;
+import Interface.DashboardInterface.TitikPendapatanBulan;
+import Interface.PembayaranInterface;
+import fotostudio.AdminSession;
+import fotostudio.komponen.CardPaket;
+import fotostudio.komponen.CardPaket.RoundedButton;
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Cursor;
+import java.awt.Desktop;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.GridLayout;
+import java.awt.Insets;
+import java.awt.RenderingHints;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.sql.SQLException;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import javax.imageio.ImageIO;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JDialog;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+import javax.swing.border.EmptyBorder;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.JTableHeader;
+
+/**
+ * Dashboard Admin FotoStudio dengan tema Dark Elegant:
+ * Background {@code #171719}, Sidebar {@code #202024}, Card {@code #29292E},
+ * White {@code #FFFFFF}, Dusty Pink {@code #D8A7A7}, Secondary {@code #AAA6A6}.
+ *
+ * <p>Halaman ini dilindungi oleh pemeriksaan autentikasi {@link AdminSession} dan
+ * tidak dapat diakses tanpa login admin terlebih dahulu.</p>
+ *
+ * <p><b>Catatan NetBeans GUI Builder:</b> Form ini ditulis secara programatik
+ * (belum memiliki metadata XML {@code .form}), sehingga belum dapat diedit
+ * langsung melalui tab <i>Design</i> NetBeans.</p>
+ */
+public class DashboardAdmin extends JFrame {
+
+    private static final Color COLOR_BG = new Color(0x17, 0x17, 0x19);
+    private static final Color COLOR_SIDEBAR = new Color(0x20, 0x20, 0x24);
+    private static final Color COLOR_CARD = new Color(0x29, 0x29, 0x2E);
+    private static final Color COLOR_CARD_ALT = new Color(0x23, 0x23, 0x28);
+    private static final Color COLOR_BORDER = new Color(0x36, 0x36, 0x3F);
+    private static final Color COLOR_WHITE = new Color(0xFF, 0xFF, 0xFF);
+    private static final Color COLOR_PINK = new Color(0xD8, 0xA7, 0xA7);
+    private static final Color COLOR_PINK_DARK = new Color(0xC2, 0x8A, 0x8A);
+    private static final Color COLOR_MUTED = new Color(0xAA, 0xA6, 0xA6);
+    private static final Color COLOR_SUCCESS = new Color(0x6D, 0xC4, 0x93);
+    private static final Color COLOR_ERROR = new Color(0xE8, 0x7A, 0x7A);
+    private static final Color COLOR_WARN = new Color(0xE5, 0xBA, 0x6F);
+
+    private static final String VIEW_RINGKASAN = "RINGKASAN";
+    private static final String VIEW_BOOKING = "BOOKING";
+    private static final String VIEW_PEMBAYARAN = "PEMBAYARAN";
+    private static final String VIEW_AKTIVITAS = "AKTIVITAS";
+
+    private static final DateTimeFormatter FMT_DATE = DateTimeFormatter.ofPattern("dd MMM yyyy");
+    private static final DateTimeFormatter FMT_TIME = DateTimeFormatter.ofPattern("HH:mm");
+    private static final DateTimeFormatter FMT_DT = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm");
+
+    private final boolean authorized;
+    private final Admin currentAdmin;
+    private final JFrame halamanPublik;
+    private final DashboardInterface dashboardDao;
+    private final PembayaranInterface pembayaranDao;
+    private final BookingInterface bookingDao;
+    private final AdminInterface adminDao;
+
+    // Navigasi & header
+    private CardLayout contentCardLayout;
+    private JPanel contentCards;
+    private JLabel lblHeaderTitle;
+    private JLabel lblHeaderSubtitle;
+    private RoundedButton btnRefresh;
+    private SidebarNavButton navRingkasan;
+    private SidebarNavButton navBooking;
+    private SidebarNavButton navPembayaran;
+    private SidebarNavButton navAktivitas;
+
+    // KPI values
+    private JPanel kpiGrid;
+    private JLabel lblKpiTotalBooking;
+    private JLabel lblKpiMenungguKonfirmasi;
+    private JLabel lblKpiDiterima;
+    private JLabel lblKpiTotalPelanggan;
+    private JLabel lblKpiPendapatan;
+    private JLabel lblKpiMenungguVerif;
+
+    // Charts & overview lists
+    private JPanel chartsRow;
+    private JPanel bottomOverviewRow;
+    private RevenueBarChartPanel revenueChart;
+    private BookingLineChartPanel bookingChart;
+    private DefaultTableModel modelBookingTerbaru;
+    private DefaultTableModel modelAktivitasRingkas;
+
+    // Manajemen Booking
+    private JTextField txtCariBooking;
+    private DefaultTableModel modelDaftarBooking;
+    private JTable tblDaftarBooking;
+    private List<Booking> cacheDaftarBooking = new ArrayList<>();
+    private RoundedButton btnDetailBooking;
+    private RoundedButton btnLihatBuktiBooking;
+    private RoundedButton btnTerimaBuktiBooking;
+    private RoundedButton btnTolakBuktiBooking;
+    private RoundedButton btnTerimaBooking;
+    private RoundedButton btnTolakBooking;
+
+    // Verifikasi Pembayaran
+    private JCheckBox chkHanyaMenunggu;
+    private DefaultTableModel modelPembayaran;
+    private JTable tblPembayaran;
+    private List<AntreanPembayaranItem> cachePembayaran = new ArrayList<>();
+    private RoundedButton btnLihatBuktiPay;
+    private RoundedButton btnTerimaPay;
+    private RoundedButton btnTolakPay;
+
+    // Aktivitas Admin
+    private DefaultTableModel modelAktivitasFull;
+
+    private boolean actionInFlight = false;
+
+    /** Konstruktor default yang tetap memeriksa autentikasi aktif. */
+    public DashboardAdmin() {
+        this(AdminSession.getCurrentAdmin(), null);
+    }
+
+    public DashboardAdmin(Admin admin, JFrame halamanPublik) {
+        this(admin, halamanPublik, new DashboardImple(), new PembayaranImple(), new BookingImple(), new AdminImple());
+    }
+
+    public DashboardAdmin(Admin admin, JFrame halamanPublik,
+                          DashboardInterface dashboardDao,
+                          PembayaranInterface pembayaranDao,
+                          BookingInterface bookingDao,
+                          AdminInterface adminDao) {
+        this.halamanPublik = halamanPublik;
+        this.dashboardDao = dashboardDao != null ? dashboardDao : new DashboardImple();
+        this.pembayaranDao = pembayaranDao != null ? pembayaranDao : new PembayaranImple();
+        this.bookingDao = bookingDao != null ? bookingDao : new BookingImple();
+        this.adminDao = adminDao != null ? adminDao : new AdminImple();
+
+        // Guard keamanan: dashboard tidak dapat diakses tanpa autentikasi admin yang sah
+        if (!AdminSession.isAuthenticated() || !AdminSession.isCurrentAdmin(admin)) {
+            this.authorized = false;
+            this.currentAdmin = null;
+            SwingUtilities.invokeLater(() -> {
+                JOptionPane.showMessageDialog(
+                        null,
+                        "Akses ditolak. Silakan login sebagai admin terlebih dahulu.",
+                        "FotoStudio — Autentikasi Diperlukan",
+                        JOptionPane.WARNING_MESSAGE
+                );
+                new LoginAdmin(this.halamanPublik).setVisible(true);
+                dispose();
+            });
+            return;
+        }
+
+        this.authorized = true;
+        this.currentAdmin = AdminSession.getCurrentAdmin();
+
+        setTitle("FotoStudio — Dashboard Admin");
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        setMinimumSize(new Dimension(980, 660));
+        setSize(1280, 800);
+        setLocationRelativeTo(null);
+
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                konfirmasiKeluar();
+            }
+        });
+
+        buildUi();
+        switchView(VIEW_RINGKASAN);
+        muatSemuaData();
+    }
+
+    private void buildUi() {
+        JPanel root = new JPanel(new BorderLayout());
+        root.setBackground(COLOR_BG);
+        setContentPane(root);
+
+        // ---- SIDEBAR KIRI ----
+        JPanel sidebar = new JPanel(new BorderLayout());
+        sidebar.setBackground(COLOR_SIDEBAR);
+        sidebar.setPreferredSize(new Dimension(236, 0));
+        sidebar.setBorder(BorderFactory.createMatteBorder(0, 0, 0, 1, COLOR_BORDER));
+
+        JPanel brandBox = new JPanel();
+        brandBox.setOpaque(false);
+        brandBox.setLayout(new BoxLayout(brandBox, BoxLayout.Y_AXIS));
+        brandBox.setBorder(new EmptyBorder(22, 20, 18, 20));
+
+        JPanel logoRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        logoRow.setOpaque(false);
+        logoRow.setAlignmentX(LEFT_ALIGNMENT);
+
+        JLabel monogram = new JLabel("FS", SwingConstants.CENTER) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                try {
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(COLOR_PINK);
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 10, 10);
+                } finally {
+                    g2.dispose();
+                }
+                super.paintComponent(g);
+            }
+        };
+        monogram.setFont(new Font("Serif", Font.BOLD, 17));
+        monogram.setForeground(COLOR_BG);
+        monogram.setPreferredSize(new Dimension(38, 38));
+
+        JLabel brandName = new JLabel("FotoStudio");
+        brandName.setFont(new Font("Serif", Font.BOLD, 21));
+        brandName.setForeground(COLOR_WHITE);
+
+        logoRow.add(monogram);
+        logoRow.add(brandName);
+
+        JLabel roleLabel = new JLabel("ADMIN DASHBOARD");
+        roleLabel.setFont(new Font("SansSerif", Font.BOLD, 10));
+        roleLabel.setForeground(COLOR_PINK);
+        roleLabel.setBorder(new EmptyBorder(8, 2, 0, 0));
+        roleLabel.setAlignmentX(LEFT_ALIGNMENT);
+
+        brandBox.add(logoRow);
+        brandBox.add(roleLabel);
+
+        JPanel navList = new JPanel();
+        navList.setOpaque(false);
+        navList.setLayout(new BoxLayout(navList, BoxLayout.Y_AXIS));
+        navList.setBorder(new EmptyBorder(8, 12, 8, 12));
+
+        navRingkasan = new SidebarNavButton("Ringkasan");
+        navBooking = new SidebarNavButton("Daftar Booking");
+        navPembayaran = new SidebarNavButton("Verifikasi DP");
+        navAktivitas = new SidebarNavButton("Aktivitas Admin");
+
+        navRingkasan.addActionListener(e -> switchView(VIEW_RINGKASAN));
+        navBooking.addActionListener(e -> switchView(VIEW_BOOKING));
+        navPembayaran.addActionListener(e -> switchView(VIEW_PEMBAYARAN));
+        navAktivitas.addActionListener(e -> switchView(VIEW_AKTIVITAS));
+
+        navList.add(navRingkasan);
+        navList.add(Box.createVerticalStrut(6));
+        navList.add(navBooking);
+        navList.add(Box.createVerticalStrut(6));
+        navList.add(navPembayaran);
+        navList.add(Box.createVerticalStrut(6));
+        navList.add(navAktivitas);
+
+        JPanel sidebarFooter = new JPanel();
+        sidebarFooter.setOpaque(false);
+        sidebarFooter.setLayout(new BoxLayout(sidebarFooter, BoxLayout.Y_AXIS));
+        sidebarFooter.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, COLOR_BORDER),
+                new EmptyBorder(14, 16, 18, 16)
+        ));
+
+        JLabel lblAdminName = new JLabel(currentAdmin.getNamaLengkap() != null ? currentAdmin.getNamaLengkap() : currentAdmin.getUsername());
+        lblAdminName.setFont(new Font("SansSerif", Font.BOLD, 13));
+        lblAdminName.setForeground(COLOR_WHITE);
+        lblAdminName.setAlignmentX(LEFT_ALIGNMENT);
+
+        JLabel lblAdminUser = new JLabel("@" + currentAdmin.getUsername());
+        lblAdminUser.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        lblAdminUser.setForeground(COLOR_MUTED);
+        lblAdminUser.setAlignmentX(LEFT_ALIGNMENT);
+
+        RoundedButton btnLogout = new RoundedButton("Logout", COLOR_CARD, COLOR_PINK, COLOR_BORDER);
+        btnLogout.setHoverBackground(COLOR_ERROR);
+        btnLogout.setHoverForeground(COLOR_BG);
+        btnLogout.setAlignmentX(LEFT_ALIGNMENT);
+        btnLogout.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+        btnLogout.addActionListener(e -> prosesLogout());
+
+        sidebarFooter.add(lblAdminName);
+        sidebarFooter.add(Box.createVerticalStrut(2));
+        sidebarFooter.add(lblAdminUser);
+        sidebarFooter.add(Box.createVerticalStrut(12));
+        sidebarFooter.add(btnLogout);
+
+        JPanel sidebarTop = new JPanel(new BorderLayout());
+        sidebarTop.setOpaque(false);
+        sidebarTop.add(brandBox, BorderLayout.NORTH);
+        sidebarTop.add(navList, BorderLayout.CENTER);
+
+        sidebar.add(sidebarTop, BorderLayout.CENTER);
+        sidebar.add(sidebarFooter, BorderLayout.SOUTH);
+        root.add(sidebar, BorderLayout.WEST);
+
+        // ---- AREA KANAN (HEADER + KONTEN) ----
+        JPanel mainArea = new JPanel(new BorderLayout());
+        mainArea.setBackground(COLOR_BG);
+
+        JPanel header = new JPanel(new BorderLayout());
+        header.setBackground(COLOR_SIDEBAR);
+        header.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, COLOR_BORDER),
+                new EmptyBorder(16, 26, 16, 26)
+        ));
+
+        JPanel titleStack = new JPanel();
+        titleStack.setOpaque(false);
+        titleStack.setLayout(new BoxLayout(titleStack, BoxLayout.Y_AXIS));
+
+        lblHeaderTitle = new JLabel("Ringkasan Dashboard");
+        lblHeaderTitle.setFont(new Font("Serif", Font.BOLD, 24));
+        lblHeaderTitle.setForeground(COLOR_WHITE);
+
+        lblHeaderSubtitle = new JLabel("Statistik booking, pembayaran, dan aktivitas terkini dari database");
+        lblHeaderSubtitle.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        lblHeaderSubtitle.setForeground(COLOR_MUTED);
+
+        titleStack.add(lblHeaderTitle);
+        titleStack.add(Box.createVerticalStrut(2));
+        titleStack.add(lblHeaderSubtitle);
+
+        btnRefresh = new RoundedButton("Muat Ulang", COLOR_CARD, COLOR_WHITE, COLOR_BORDER);
+        btnRefresh.setHoverBackground(COLOR_PINK);
+        btnRefresh.setHoverForeground(COLOR_BG);
+        btnRefresh.setPreferredSize(new Dimension(122, 36));
+        btnRefresh.addActionListener(e -> muatSemuaData());
+
+        header.add(titleStack, BorderLayout.WEST);
+        header.add(btnRefresh, BorderLayout.EAST);
+        mainArea.add(header, BorderLayout.NORTH);
+
+        contentCardLayout = new CardLayout();
+        contentCards = new JPanel(contentCardLayout);
+        contentCards.setBackground(COLOR_BG);
+
+        contentCards.add(buildRingkasanView(), VIEW_RINGKASAN);
+        contentCards.add(buildBookingView(), VIEW_BOOKING);
+        contentCards.add(buildPembayaranView(), VIEW_PEMBAYARAN);
+        contentCards.add(buildAktivitasView(), VIEW_AKTIVITAS);
+
+        mainArea.add(contentCards, BorderLayout.CENTER);
+        root.add(mainArea, BorderLayout.CENTER);
+
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                adjustResponsiveGrids();
+            }
+        });
+    }
+
+    private JScrollPane buildRingkasanView() {
+        JPanel container = new JPanel();
+        container.setBackground(COLOR_BG);
+        container.setLayout(new BoxLayout(container, BoxLayout.Y_AXIS));
+        container.setBorder(new EmptyBorder(22, 24, 28, 24));
+
+        // 6 Kartu Statistik
+        kpiGrid = new JPanel(new GridLayout(2, 3, 14, 14));
+        kpiGrid.setOpaque(false);
+        kpiGrid.setAlignmentX(LEFT_ALIGNMENT);
+        kpiGrid.setMaximumSize(new Dimension(Integer.MAX_VALUE, 230));
+
+        lblKpiTotalBooking = createKpiValueLabel("0");
+        lblKpiMenungguKonfirmasi = createKpiValueLabel("0");
+        lblKpiDiterima = createKpiValueLabel("0");
+        lblKpiTotalPelanggan = createKpiValueLabel("0");
+        lblKpiPendapatan = createKpiValueLabel("Rp 0");
+        lblKpiMenungguVerif = createKpiValueLabel("0");
+
+        kpiGrid.add(createKpiCard("Total Booking", lblKpiTotalBooking, "Seluruh pesanan tercatat", COLOR_WHITE));
+        kpiGrid.add(createKpiCard("Menunggu Konfirmasi", lblKpiMenungguKonfirmasi, "Perlu tindak lanjut admin", COLOR_WARN));
+        kpiGrid.add(createKpiCard("Booking Diterima", lblKpiDiterima, "Jadwal aktif terkonfirmasi", COLOR_SUCCESS));
+        kpiGrid.add(createKpiCard("Total Pelanggan", lblKpiTotalPelanggan, "Data pelanggan unik", COLOR_WHITE));
+        kpiGrid.add(createKpiCard("Pendapatan", lblKpiPendapatan, "Transaksi pembayaran berhasil", COLOR_PINK));
+        kpiGrid.add(createKpiCard("Menunggu Verifikasi", lblKpiMenungguVerif, "Bukti pembayaran belum diperiksa", COLOR_ERROR));
+
+        container.add(kpiGrid);
+        container.add(Box.createVerticalStrut(18));
+
+        // 2 Grafik Bulanan
+        chartsRow = new JPanel(new GridLayout(1, 2, 16, 16));
+        chartsRow.setOpaque(false);
+        chartsRow.setAlignmentX(LEFT_ALIGNMENT);
+        chartsRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 270));
+        chartsRow.setPreferredSize(new Dimension(800, 260));
+
+        revenueChart = new RevenueBarChartPanel();
+        bookingChart = new BookingLineChartPanel();
+        chartsRow.add(wrapChartCard("Grafik Pendapatan (6 Bulan Terakhir)", revenueChart));
+        chartsRow.add(wrapChartCard("Grafik Jumlah Booking (6 Bulan Terakhir)", bookingChart));
+
+        container.add(chartsRow);
+        container.add(Box.createVerticalStrut(18));
+
+        // Booking Terbaru & Aktivitas Terbaru
+        bottomOverviewRow = new JPanel(new GridBagLayout());
+        bottomOverviewRow.setOpaque(false);
+        bottomOverviewRow.setAlignmentX(LEFT_ALIGNMENT);
+
+        modelBookingTerbaru = createReadOnlyModel(new String[] {
+            "Kode", "Pelanggan", "Paket", "Tanggal", "Status Booking", "Pembayaran"
+        });
+        JTable tblTerbaru = createDarkTable(modelBookingTerbaru);
+        JScrollPane spTerbaru = createDarkScrollPane(tblTerbaru);
+        spTerbaru.setPreferredSize(new Dimension(520, 220));
+
+        modelAktivitasRingkas = createReadOnlyModel(new String[] {
+            "Waktu", "Admin", "Aksi", "Target"
+        });
+        JTable tblAktivitasMini = createDarkTable(modelAktivitasRingkas);
+        JScrollPane spAktivitasMini = createDarkScrollPane(tblAktivitasMini);
+        spAktivitasMini.setPreferredSize(new Dimension(340, 220));
+
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.fill = GridBagConstraints.BOTH;
+        gbc.gridy = 0;
+        gbc.weighty = 1.0;
+
+        gbc.gridx = 0;
+        gbc.weightx = 0.62;
+        gbc.insets = new Insets(0, 0, 0, 8);
+        bottomOverviewRow.add(wrapSectionCard("Booking Terbaru", spTerbaru, "Kelola Semua", () -> switchView(VIEW_BOOKING)), gbc);
+
+        gbc.gridx = 1;
+        gbc.weightx = 0.38;
+        gbc.insets = new Insets(0, 8, 0, 0);
+        bottomOverviewRow.add(wrapSectionCard("Aktivitas Terbaru", spAktivitasMini, "Lihat Log", () -> switchView(VIEW_AKTIVITAS)), gbc);
+
+        container.add(bottomOverviewRow);
+
+        JScrollPane scroll = new JScrollPane(container);
+        scroll.setBorder(null);
+        scroll.getViewport().setBackground(COLOR_BG);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
+        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        return scroll;
+    }
+
+    private JPanel buildBookingView() {
+        JPanel panel = new JPanel(new BorderLayout(0, 14));
+        panel.setBackground(COLOR_BG);
+        panel.setBorder(new EmptyBorder(20, 24, 22, 24));
+
+        // Toolbar pencarian
+        DarkCardPanel toolbar = new DarkCardPanel();
+        toolbar.setLayout(new BorderLayout(12, 0));
+        toolbar.setBorder(new EmptyBorder(12, 16, 12, 16));
+
+        txtCariBooking = new JTextField();
+        txtCariBooking.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        txtCariBooking.setBackground(COLOR_SIDEBAR);
+        txtCariBooking.setForeground(COLOR_WHITE);
+        txtCariBooking.setCaretColor(COLOR_PINK);
+        txtCariBooking.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(COLOR_BORDER, 1, true),
+                new EmptyBorder(6, 12, 6, 12)
+        ));
+        txtCariBooking.setToolTipText("Cari berdasarkan kode booking atau nama pelanggan");
+        txtCariBooking.addActionListener(e -> muatDaftarBooking());
+
+        JPanel searchBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        searchBtns.setOpaque(false);
+
+        RoundedButton btnCari = new RoundedButton("Cari", COLOR_PINK, COLOR_BG, COLOR_PINK);
+        btnCari.setHoverBackground(COLOR_PINK_DARK);
+        btnCari.setHoverForeground(COLOR_BG);
+        btnCari.setPreferredSize(new Dimension(92, 34));
+        btnCari.addActionListener(e -> muatDaftarBooking());
+
+        RoundedButton btnReset = new RoundedButton("Reset", COLOR_SIDEBAR, COLOR_MUTED, COLOR_BORDER);
+        btnReset.setHoverBackground(COLOR_BORDER);
+        btnReset.setHoverForeground(COLOR_WHITE);
+        btnReset.setPreferredSize(new Dimension(84, 34));
+        btnReset.addActionListener(e -> {
+            txtCariBooking.setText("");
+            muatDaftarBooking();
+        });
+
+        searchBtns.add(btnCari);
+        searchBtns.add(btnReset);
+
+        JLabel lblSearch = new JLabel("Cari Kode / Nama:");
+        lblSearch.setFont(new Font("SansSerif", Font.BOLD, 12));
+        lblSearch.setForeground(COLOR_MUTED);
+
+        toolbar.add(lblSearch, BorderLayout.WEST);
+        toolbar.add(txtCariBooking, BorderLayout.CENTER);
+        toolbar.add(searchBtns, BorderLayout.EAST);
+        panel.add(toolbar, BorderLayout.NORTH);
+
+        // Tabel booking
+        modelDaftarBooking = createReadOnlyModel(new String[] {
+            "Kode Booking", "Pelanggan", "No. HP", "Paket", "Tanggal Sesi", "Jam", "Total", "DP Wajib", "Status Booking", "Status Pembayaran"
+        });
+        tblDaftarBooking = createDarkTable(modelDaftarBooking);
+        tblDaftarBooking.getSelectionModel().addListSelectionListener(e -> updateBookingActionButtons());
+        panel.add(createDarkScrollPane(tblDaftarBooking), BorderLayout.CENTER);
+
+        // Bar tombol aksi
+        DarkCardPanel actionBar = new DarkCardPanel();
+        actionBar.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 4));
+        actionBar.setBorder(new EmptyBorder(10, 14, 10, 14));
+
+        btnDetailBooking = createActionBtn("Detail Booking", COLOR_SIDEBAR, COLOR_WHITE);
+        btnLihatBuktiBooking = createActionBtn("Lihat Bukti DP", COLOR_SIDEBAR, COLOR_WHITE);
+        btnTerimaBuktiBooking = createActionBtn("Terima Bukti DP", COLOR_PINK, COLOR_BG);
+        btnTolakBuktiBooking = createActionBtn("Tolak Bukti DP", COLOR_SIDEBAR, COLOR_ERROR);
+        btnTerimaBooking = createActionBtn("Terima Booking", COLOR_SUCCESS, COLOR_BG);
+        btnTolakBooking = createActionBtn("Tolak Booking", COLOR_ERROR, COLOR_BG);
+
+        btnDetailBooking.addActionListener(e -> aksiDetailBookingTerpilih());
+        btnLihatBuktiBooking.addActionListener(e -> aksiLihatBuktiDariBooking());
+        btnTerimaBuktiBooking.addActionListener(e -> aksiVerifikasiDariBooking(true));
+        btnTolakBuktiBooking.addActionListener(e -> aksiVerifikasiDariBooking(false));
+        btnTerimaBooking.addActionListener(e -> aksiTerimaBooking());
+        btnTolakBooking.addActionListener(e -> aksiTolakBooking());
+
+        actionBar.add(btnDetailBooking);
+        actionBar.add(btnLihatBuktiBooking);
+        actionBar.add(btnTerimaBuktiBooking);
+        actionBar.add(btnTolakBuktiBooking);
+        actionBar.add(btnTerimaBooking);
+        actionBar.add(btnTolakBooking);
+        panel.add(actionBar, BorderLayout.SOUTH);
+
+        updateBookingActionButtons();
+        return panel;
+    }
+
+    private JPanel buildPembayaranView() {
+        JPanel panel = new JPanel(new BorderLayout(0, 14));
+        panel.setBackground(COLOR_BG);
+        panel.setBorder(new EmptyBorder(20, 24, 22, 24));
+
+        DarkCardPanel toolbar = new DarkCardPanel();
+        toolbar.setLayout(new BorderLayout());
+        toolbar.setBorder(new EmptyBorder(12, 16, 12, 16));
+
+        JLabel info = new JLabel("Periksa bukti transfer atau QRIS simulasi sebelum menyetujui atau menolak pembayaran.");
+        info.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        info.setForeground(COLOR_MUTED);
+
+        chkHanyaMenunggu = new JCheckBox("Tampilkan hanya yang menunggu verifikasi", true);
+        chkHanyaMenunggu.setOpaque(false);
+        chkHanyaMenunggu.setForeground(COLOR_WHITE);
+        chkHanyaMenunggu.setFont(new Font("SansSerif", Font.BOLD, 12));
+        chkHanyaMenunggu.setFocusPainted(false);
+        chkHanyaMenunggu.addActionListener(e -> muatDaftarPembayaran());
+
+        toolbar.add(info, BorderLayout.WEST);
+        toolbar.add(chkHanyaMenunggu, BorderLayout.EAST);
+        panel.add(toolbar, BorderLayout.NORTH);
+
+        modelPembayaran = createReadOnlyModel(new String[] {
+            "ID", "Kode Booking", "Pelanggan", "Paket", "Jenis", "Metode", "Nominal", "Status Verifikasi", "Tanggal Upload", "Alasan Penolakan"
+        });
+        tblPembayaran = createDarkTable(modelPembayaran);
+        tblPembayaran.getSelectionModel().addListSelectionListener(e -> updatePaymentActionButtons());
+        panel.add(createDarkScrollPane(tblPembayaran), BorderLayout.CENTER);
+
+        DarkCardPanel actionBar = new DarkCardPanel();
+        actionBar.setLayout(new FlowLayout(FlowLayout.LEFT, 10, 4));
+        actionBar.setBorder(new EmptyBorder(10, 14, 10, 14));
+
+        btnLihatBuktiPay = createActionBtn("Lihat Bukti", COLOR_SIDEBAR, COLOR_WHITE);
+        btnTerimaPay = createActionBtn("Terima Pembayaran", COLOR_PINK, COLOR_BG);
+        btnTolakPay = createActionBtn("Tolak Pembayaran", COLOR_ERROR, COLOR_BG);
+
+        btnLihatBuktiPay.addActionListener(e -> aksiLihatBuktiDariAntrean());
+        btnTerimaPay.addActionListener(e -> aksiVerifikasiDariAntrean(true));
+        btnTolakPay.addActionListener(e -> aksiVerifikasiDariAntrean(false));
+
+        actionBar.add(btnLihatBuktiPay);
+        actionBar.add(btnTerimaPay);
+        actionBar.add(btnTolakPay);
+        panel.add(actionBar, BorderLayout.SOUTH);
+
+        updatePaymentActionButtons();
+        return panel;
+    }
+
+    private JPanel buildAktivitasView() {
+        JPanel panel = new JPanel(new BorderLayout(0, 14));
+        panel.setBackground(COLOR_BG);
+        panel.setBorder(new EmptyBorder(20, 24, 22, 24));
+
+        modelAktivitasFull = createReadOnlyModel(new String[] {
+            "Waktu", "Admin", "Modul", "Aksi", "Target", "Keterangan"
+        });
+        JTable table = createDarkTable(modelAktivitasFull);
+        panel.add(createDarkScrollPane(table), BorderLayout.CENTER);
+        return panel;
+    }
+
+    private void switchView(String view) {
+        contentCardLayout.show(contentCards, view);
+        navRingkasan.setActive(VIEW_RINGKASAN.equals(view));
+        navBooking.setActive(VIEW_BOOKING.equals(view));
+        navPembayaran.setActive(VIEW_PEMBAYARAN.equals(view));
+        navAktivitas.setActive(VIEW_AKTIVITAS.equals(view));
+
+        switch (view) {
+            case VIEW_RINGKASAN -> {
+                lblHeaderTitle.setText("Ringkasan Dashboard");
+                lblHeaderSubtitle.setText("Statistik booking, pendapatan, dan aktivitas terkini dari database");
+            }
+            case VIEW_BOOKING -> {
+                lblHeaderTitle.setText("Manajemen Booking");
+                lblHeaderSubtitle.setText("Lihat daftar booking, periksa bukti DP, terima atau tolak pesanan");
+            }
+            case VIEW_PEMBAYARAN -> {
+                lblHeaderTitle.setText("Verifikasi Pembayaran DP");
+                lblHeaderSubtitle.setText("Validasi bukti pembayaran pelanggan secara manual dan transaksional");
+            }
+            case VIEW_AKTIVITAS -> {
+                lblHeaderTitle.setText("Log Aktivitas Admin");
+                lblHeaderSubtitle.setText("Catatan login, verifikasi pembayaran, dan keputusan booking");
+            }
+            default -> {
+            }
+        }
+    }
+
+    private void adjustResponsiveGrids() {
+        if (!authorized || kpiGrid == null || chartsRow == null) {
+            return;
+        }
+        int w = getWidth();
+        if (w < 1080) {
+            kpiGrid.setLayout(new GridLayout(3, 2, 12, 12));
+            kpiGrid.setMaximumSize(new Dimension(Integer.MAX_VALUE, 320));
+            chartsRow.setLayout(new GridLayout(2, 1, 14, 14));
+            chartsRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 460));
+            chartsRow.setPreferredSize(new Dimension(600, 440));
+        } else {
+            kpiGrid.setLayout(new GridLayout(2, 3, 14, 14));
+            kpiGrid.setMaximumSize(new Dimension(Integer.MAX_VALUE, 230));
+            chartsRow.setLayout(new GridLayout(1, 2, 16, 16));
+            chartsRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 270));
+            chartsRow.setPreferredSize(new Dimension(800, 260));
+        }
+        kpiGrid.revalidate();
+        chartsRow.revalidate();
+    }
+
+    private void muatSemuaData() {
+        if (!authorized) {
+            return;
+        }
+        btnRefresh.setEnabled(false);
+        btnRefresh.setText("Memuat...");
+
+        String keyword = txtCariBooking != null ? txtCariBooking.getText() : "";
+        boolean hanyaMenunggu = chkHanyaMenunggu == null || chkHanyaMenunggu.isSelected();
+
+        SwingWorker<DashboardSnapshot, Void> worker = new SwingWorker<>() {
+            @Override
+            protected DashboardSnapshot doInBackground() throws SQLException {
+                bookingDao.prosesBookingKedaluwarsa();
+                StatistikDashboard stats = dashboardDao.getStatistik();
+                List<TitikPendapatanBulan> revSeries = dashboardDao.getGrafikPendapatanBulanan(6);
+                List<TitikBookingBulan> bookSeries = dashboardDao.getGrafikBookingBulanan(6);
+                List<Booking> bookings = dashboardDao.getDaftarBooking(keyword, 100);
+                List<AntreanPembayaranItem> payments = dashboardDao.getDaftarPembayaran(hanyaMenunggu);
+                List<AktivitasItem> logs = dashboardDao.getAktivitasTerbaru(50);
+                return new DashboardSnapshot(stats, revSeries, bookSeries, bookings, payments, logs);
+            }
+
+            @Override
+            protected void done() {
+                btnRefresh.setEnabled(true);
+                btnRefresh.setText("Muat Ulang");
+                try {
+                    DashboardSnapshot snap = get();
+                    applyStats(snap.stats);
+                    revenueChart.setData(snap.revSeries);
+                    bookingChart.setData(snap.bookSeries);
+                    applyBookings(snap.bookings);
+                    applyPayments(snap.payments);
+                    applyLogs(snap.logs);
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    JOptionPane.showMessageDialog(
+                            DashboardAdmin.this,
+                            "Gagal memuat data dashboard dari database.\n" + cause.getMessage(),
+                            "Kesalahan Database",
+                            JOptionPane.ERROR_MESSAGE
+                    );
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void muatDaftarBooking() {
+        if (!authorized) {
+            return;
+        }
+        String keyword = txtCariBooking.getText();
+        SwingWorker<List<Booking>, Void> worker = new SwingWorker<>() {
+            @Override
+            protected List<Booking> doInBackground() throws SQLException {
+                return dashboardDao.getDaftarBooking(keyword, 150);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    applyBookings(get());
+                } catch (Exception ex) {
+                    showWarning("Gagal memuat daftar booking.");
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void muatDaftarPembayaran() {
+        if (!authorized) {
+            return;
+        }
+        boolean hanyaMenunggu = chkHanyaMenunggu.isSelected();
+        SwingWorker<List<AntreanPembayaranItem>, Void> worker = new SwingWorker<>() {
+            @Override
+            protected List<AntreanPembayaranItem> doInBackground() throws SQLException {
+                return dashboardDao.getDaftarPembayaran(hanyaMenunggu);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    applyPayments(get());
+                } catch (Exception ex) {
+                    showWarning("Gagal memuat antrean pembayaran.");
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void applyStats(StatistikDashboard s) {
+        lblKpiTotalBooking.setText(String.valueOf(s.getTotalBooking()));
+        lblKpiMenungguKonfirmasi.setText(String.valueOf(s.getBookingMenungguKonfirmasi()));
+        lblKpiDiterima.setText(String.valueOf(s.getBookingDiterima()));
+        lblKpiTotalPelanggan.setText(String.valueOf(s.getTotalPelanggan()));
+        lblKpiPendapatan.setText(CardPaket.formatRupiah(s.getTotalPendapatan()));
+        lblKpiMenungguVerif.setText(String.valueOf(s.getPembayaranMenungguVerifikasi()));
+
+        if (s.getPembayaranMenungguVerifikasi() > 0) {
+            navPembayaran.setText("Verifikasi DP (" + s.getPembayaranMenungguVerifikasi() + ")");
+        } else {
+            navPembayaran.setText("Verifikasi DP");
+        }
+    }
+
+    private void applyBookings(List<Booking> bookings) {
+        cacheDaftarBooking = bookings != null ? bookings : new ArrayList<>();
+        modelDaftarBooking.setRowCount(0);
+        modelBookingTerbaru.setRowCount(0);
+
+        for (int i = 0; i < cacheDaftarBooking.size(); i++) {
+            Booking b = cacheDaftarBooking.get(i);
+            String tgl = b.getTanggalPemotretan() != null ? b.getTanggalPemotretan().format(FMT_DATE) : "-";
+            String jam = (b.getJamMulai() != null && b.getJamSelesai() != null)
+                    ? b.getJamMulai().format(FMT_TIME) + "-" + b.getJamSelesai().format(FMT_TIME)
+                    : "-";
+            modelDaftarBooking.addRow(new Object[] {
+                b.getKodeBooking(),
+                b.getNamaPelanggan(),
+                b.getNoHpPelanggan(),
+                b.getNamaPaket(),
+                tgl,
+                jam,
+                CardPaket.formatRupiah(b.getTotalHarga()),
+                CardPaket.formatRupiah(b.getNominalDpWajib()),
+                b.getStatusBooking().getLabel(),
+                b.getStatusPembayaran().getLabel()
+            });
+            if (i < 8) {
+                modelBookingTerbaru.addRow(new Object[] {
+                    b.getKodeBooking(),
+                    b.getNamaPelanggan(),
+                    b.getNamaPaket(),
+                    tgl,
+                    b.getStatusBooking().getLabel(),
+                    b.getStatusPembayaran().getLabel()
+                });
+            }
+        }
+        updateBookingActionButtons();
+    }
+
+    private void applyPayments(List<AntreanPembayaranItem> items) {
+        cachePembayaran = items != null ? items : new ArrayList<>();
+        modelPembayaran.setRowCount(0);
+        for (AntreanPembayaranItem item : cachePembayaran) {
+            Pembayaran pb = item.getPembayaran();
+            String upload = pb.getTanggalUpload() != null ? pb.getTanggalUpload().format(FMT_DT) : "-";
+            modelPembayaran.addRow(new Object[] {
+                pb.getIdPembayaran(),
+                item.getKodeBooking(),
+                item.getNamaPelanggan(),
+                item.getNamaPaket(),
+                pb.getJenisPembayaran().name(),
+                pb.getMetodePembayaran().getLabel(),
+                CardPaket.formatRupiah(pb.getNominalDibayar()),
+                pb.getStatusVerifikasi().getLabel(),
+                upload,
+                pb.getAlasanPenolakan() != null ? pb.getAlasanPenolakan() : "-"
+            });
+        }
+        updatePaymentActionButtons();
+    }
+
+    private void applyLogs(List<AktivitasItem> logs) {
+        modelAktivitasFull.setRowCount(0);
+        modelAktivitasRingkas.setRowCount(0);
+        if (logs == null) {
+            return;
+        }
+        for (int i = 0; i < logs.size(); i++) {
+            AktivitasItem log = logs.get(i);
+            String waktu = log.getCreatedAt() != null ? log.getCreatedAt().format(FMT_DT) : "-";
+            modelAktivitasFull.addRow(new Object[] {
+                waktu,
+                log.getNamaAdmin(),
+                log.getModul(),
+                log.getAksi(),
+                log.getTargetKode() != null ? log.getTargetKode() : "-",
+                log.getKeterangan() != null ? log.getKeterangan() : "-"
+            });
+            if (i < 8) {
+                modelAktivitasRingkas.addRow(new Object[] {
+                    waktu,
+                    log.getNamaAdmin(),
+                    log.getAksi(),
+                    log.getTargetKode() != null ? log.getTargetKode() : "-"
+                });
+            }
+        }
+    }
+
+    private Booking getSelectedBooking() {
+        int row = tblDaftarBooking.getSelectedRow();
+        if (row < 0 || row >= cacheDaftarBooking.size()) {
+            return null;
+        }
+        return cacheDaftarBooking.get(row);
+    }
+
+    private AntreanPembayaranItem getSelectedPayment() {
+        int row = tblPembayaran.getSelectedRow();
+        if (row < 0 || row >= cachePembayaran.size()) {
+            return null;
+        }
+        return cachePembayaran.get(row);
+    }
+
+    private void updateBookingActionButtons() {
+        Booking b = getSelectedBooking();
+        boolean has = b != null && !actionInFlight;
+        btnDetailBooking.setEnabled(has);
+        btnLihatBuktiBooking.setEnabled(has);
+        if (!has) {
+            btnTerimaBuktiBooking.setEnabled(false);
+            btnTolakBuktiBooking.setEnabled(false);
+            btnTerimaBooking.setEnabled(false);
+            btnTolakBooking.setEnabled(false);
+            return;
+        }
+        StatusBooking sb = b.getStatusBooking();
+        StatusPembayaran sp = b.getStatusPembayaran();
+        boolean finalState = sb == StatusBooking.DIBATALKAN
+                || sb == StatusBooking.DITOLAK
+                || sb == StatusBooking.KEDALUWARSA
+                || sb == StatusBooking.SELESAI;
+
+        boolean waitingPay = sp == StatusPembayaran.MENUNGGU_VERIFIKASI && !finalState;
+        btnTerimaBuktiBooking.setEnabled(waitingPay);
+        btnTolakBuktiBooking.setEnabled(waitingPay);
+        btnTerimaBooking.setEnabled(sb == StatusBooking.MENUNGGU_KONFIRMASI && !waitingPay);
+        btnTolakBooking.setEnabled(!finalState);
+    }
+
+    private void updatePaymentActionButtons() {
+        AntreanPembayaranItem item = getSelectedPayment();
+        boolean has = item != null && !actionInFlight;
+        btnLihatBuktiPay.setEnabled(has);
+        boolean canVerify = has && item.getPembayaran().getStatusVerifikasi() == StatusVerifikasi.MENUNGGU_VERIFIKASI;
+        btnTerimaPay.setEnabled(canVerify);
+        btnTolakPay.setEnabled(canVerify);
+    }
+
+    private void aksiDetailBookingTerpilih() {
+        Booking b = getSelectedBooking();
+        if (b == null) {
+            return;
+        }
+        String tgl = b.getTanggalPemotretan() != null ? b.getTanggalPemotretan().format(FMT_DATE) : "-";
+        String jam = (b.getJamMulai() != null && b.getJamSelesai() != null)
+                ? b.getJamMulai().format(FMT_TIME) + " - " + b.getJamSelesai().format(FMT_TIME) + " WITA" : "-";
+        BigDecimal total = b.getTotalHarga() != null ? b.getTotalHarga() : BigDecimal.ZERO;
+        BigDecimal dp = b.getNominalDpWajib() != null ? b.getNominalDpWajib() : BigDecimal.ZERO;
+        BigDecimal sisa = b.getStatusPembayaran() == StatusPembayaran.LUNAS
+                ? BigDecimal.ZERO : total.subtract(dp).max(BigDecimal.ZERO);
+
+        String info = "Kode Booking      : " + b.getKodeBooking() + "\n"
+                + "Pelanggan         : " + b.getNamaPelanggan() + "\n"
+                + "Nomor HP          : " + b.getNoHpPelanggan() + "\n"
+                + "Paket Foto        : " + b.getNamaPaket() + "\n"
+                + "Konsep            : " + (b.getNamaKonsep() != null ? b.getNamaKonsep() : "-") + "\n"
+                + "Tanggal & Jam     : " + tgl + " (" + jam + ")\n"
+                + "Jumlah Orang      : " + b.getJumlahOrang() + " orang\n"
+                + "Total Harga       : " + CardPaket.formatRupiah(total) + "\n"
+                + "Nominal DP Wajib  : " + CardPaket.formatRupiah(dp) + "\n"
+                + "Sisa Pembayaran   : " + CardPaket.formatRupiah(sisa) + "\n"
+                + "Status Booking    : " + b.getStatusBooking().getLabel() + "\n"
+                + "Status Pembayaran : " + b.getStatusPembayaran().getLabel() + "\n"
+                + "Batas Bayar       : " + (b.getBatasWaktuBayar() != null ? b.getBatasWaktuBayar().format(FMT_DT) + " WITA" : "-") + "\n"
+                + "Catatan Pelanggan : " + (b.getCatatanPelanggan() != null ? b.getCatatanPelanggan() : "-") + "\n"
+                + "Alasan Penolakan  : " + (b.getAlasanPenolakan() != null ? b.getAlasanPenolakan() : "-");
+
+        JOptionPane.showMessageDialog(this, info, "Detail Booking — " + b.getKodeBooking(), JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private void aksiLihatBuktiDariBooking() {
+        Booking b = getSelectedBooking();
+        if (b == null) {
+            return;
+        }
+        SwingWorker<Pembayaran, Void> worker = new SwingWorker<>() {
+            @Override
+            protected Pembayaran doInBackground() throws SQLException {
+                return pembayaranDao.findLatestByBooking(b.getIdBooking()).orElse(null);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    Pembayaran pb = get();
+                    if (pb == null) {
+                        showWarning("Belum ada bukti pembayaran yang diunggah untuk booking " + b.getKodeBooking() + ".");
+                        return;
+                    }
+                    showBuktiDialog(b.getKodeBooking(), b.getNamaPelanggan(), pb);
+                } catch (Exception ex) {
+                    showWarning("Gagal memuat data bukti pembayaran.");
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void aksiLihatBuktiDariAntrean() {
+        AntreanPembayaranItem item = getSelectedPayment();
+        if (item == null) {
+            return;
+        }
+        showBuktiDialog(item.getKodeBooking(), item.getNamaPelanggan(), item.getPembayaran());
+    }
+
+    private void aksiVerifikasiDariBooking(boolean setujui) {
+        Booking b = getSelectedBooking();
+        if (b == null || actionInFlight) {
+            return;
+        }
+        setActionInFlight(true);
+        SwingWorker<Pembayaran, Void> loader = new SwingWorker<>() {
+            @Override
+            protected Pembayaran doInBackground() throws SQLException {
+                return pembayaranDao.findLatestByBooking(b.getIdBooking()).orElse(null);
+            }
+
+            @Override
+            protected void done() {
+                setActionInFlight(false);
+                try {
+                    Pembayaran pb = get();
+                    if (pb == null) {
+                        showWarning("Belum ada bukti pembayaran yang dapat diverifikasi untuk booking " + b.getKodeBooking() + ".");
+                        return;
+                    }
+                    jalankanVerifikasiPembayaran(pb, b.getKodeBooking(), setujui);
+                } catch (Exception ex) {
+                    showWarning("Gagal memeriksa data pembayaran.");
+                }
+            }
+        };
+        loader.execute();
+    }
+
+    private void aksiVerifikasiDariAntrean(boolean setujui) {
+        AntreanPembayaranItem item = getSelectedPayment();
+        if (item == null || actionInFlight) {
+            return;
+        }
+        jalankanVerifikasiPembayaran(item.getPembayaran(), item.getKodeBooking(), setujui);
+    }
+
+    private void jalankanVerifikasiPembayaran(Pembayaran pb, String kodeBooking, boolean setujui) {
+        if (pb.getStatusVerifikasi() != StatusVerifikasi.MENUNGGU_VERIFIKASI) {
+            showWarning("Bukti pembayaran ini sudah diproses (" + pb.getStatusVerifikasi().getLabel() + ").");
+            return;
+        }
+
+        String alasan = null;
+        if (setujui) {
+            int confirm = JOptionPane.showConfirmDialog(
+                    this,
+                    "Setujui bukti pembayaran " + pb.getJenisPembayaran().name() + " untuk " + kodeBooking + "?\n"
+                            + "Nominal: " + CardPaket.formatRupiah(pb.getNominalDibayar()) + "\n"
+                            + "Metode : " + pb.getMetodePembayaran().getLabel() + "\n\n"
+                            + "Status booking akan berubah menjadi Diterima dan transaksi akan dicatat secara atomik.",
+                    "Konfirmasi Terima Pembayaran",
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.QUESTION_MESSAGE
+            );
+            if (confirm != JOptionPane.YES_OPTION) {
+                return;
+            }
+        } else {
+            alasan = promptAlasanWajib("Tolak Bukti Pembayaran — " + kodeBooking,
+                    "Masukkan alasan penolakan bukti pembayaran (wajib diisi):");
+            if (alasan == null) {
+                return;
+            }
+        }
+
+        final String finalAlasan = alasan;
+        setActionInFlight(true);
+        SwingWorker<Void, Void> worker = new SwingWorker<>() {
+            @Override
+            protected Void doInBackground() throws SQLException {
+                if (setujui) {
+                    pembayaranDao.verifikasiSetujuiDp(pb.getIdPembayaran(), currentAdmin.getIdAdmin());
+                } else {
+                    pembayaranDao.verifikasiTolakDp(pb.getIdPembayaran(), currentAdmin.getIdAdmin(), finalAlasan);
+                }
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                setActionInFlight(false);
+                try {
+                    get();
+                    String msg = setujui
+                            ? "Pembayaran untuk " + kodeBooking + " berhasil disetujui.\nBooking diterima dan transaksi telah dicatat."
+                            : "Bukti pembayaran untuk " + kodeBooking + " ditolak.\nPelanggan dapat mengunggah ulang melalui menu Cek Booking.";
+                    JOptionPane.showMessageDialog(DashboardAdmin.this, msg, "Berhasil", JOptionPane.INFORMATION_MESSAGE);
+                    muatSemuaData();
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    showWarning(cause.getMessage() != null ? cause.getMessage() : "Gagal memproses verifikasi pembayaran.");
+                    muatSemuaData();
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void aksiTerimaBooking() {
+        Booking b = getSelectedBooking();
+        if (b == null || actionInFlight) {
+            return;
+        }
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Terima booking " + b.getKodeBooking() + " atas nama " + b.getNamaPelanggan() + "?\n"
+                        + "Status pembayaran saat ini: " + b.getStatusPembayaran().getLabel() + ".",
+                "Konfirmasi Terima Booking",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE
+        );
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+        setActionInFlight(true);
+        SwingWorker<Void, Void> worker = new SwingWorker<>() {
+            @Override
+            protected Void doInBackground() throws SQLException {
+                dashboardDao.terimaBooking(b.getIdBooking(), currentAdmin.getIdAdmin());
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                setActionInFlight(false);
+                try {
+                    get();
+                    JOptionPane.showMessageDialog(
+                            DashboardAdmin.this,
+                            "Booking " + b.getKodeBooking() + " berhasil diterima.",
+                            "Berhasil",
+                            JOptionPane.INFORMATION_MESSAGE
+                    );
+                    muatSemuaData();
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    showWarning(cause.getMessage() != null ? cause.getMessage() : "Gagal menerima booking.");
+                    muatSemuaData();
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void aksiTolakBooking() {
+        Booking b = getSelectedBooking();
+        if (b == null || actionInFlight) {
+            return;
+        }
+        String alasan = promptAlasanWajib("Tolak Booking — " + b.getKodeBooking(),
+                "Masukkan alasan penolakan booking (wajib diisi). Slot jadwal akan dilepaskan otomatis:");
+        if (alasan == null) {
+            return;
+        }
+        setActionInFlight(true);
+        SwingWorker<Void, Void> worker = new SwingWorker<>() {
+            @Override
+            protected Void doInBackground() throws SQLException {
+                dashboardDao.tolakBooking(b.getIdBooking(), currentAdmin.getIdAdmin(), alasan);
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                setActionInFlight(false);
+                try {
+                    get();
+                    JOptionPane.showMessageDialog(
+                            DashboardAdmin.this,
+                            "Booking " + b.getKodeBooking() + " ditolak dan slot jadwal telah dilepaskan.",
+                            "Berhasil",
+                            JOptionPane.INFORMATION_MESSAGE
+                    );
+                    muatSemuaData();
+                } catch (Exception ex) {
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    showWarning(cause.getMessage() != null ? cause.getMessage() : "Gagal menolak booking.");
+                    muatSemuaData();
+                }
+            }
+        };
+        worker.execute();
+    }
+
+    private void setActionInFlight(boolean busy) {
+        this.actionInFlight = busy;
+        updateBookingActionButtons();
+        updatePaymentActionButtons();
+    }
+
+    private String promptAlasanWajib(String title, String prompt) {
+        JTextArea area = new JTextArea(4, 34);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setFont(new Font("SansSerif", Font.PLAIN, 13));
+
+        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        JLabel lbl = new JLabel(prompt);
+        lbl.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        panel.add(lbl, BorderLayout.NORTH);
+        panel.add(new JScrollPane(area), BorderLayout.CENTER);
+
+        int res = JOptionPane.showConfirmDialog(this, panel, title, JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (res != JOptionPane.OK_OPTION) {
+            return null;
+        }
+        String text = area.getText() != null ? area.getText().trim() : "";
+        if (text.isEmpty()) {
+            showWarning("Alasan penolakan wajib diisi.");
+            return null;
+        }
+        return text;
+    }
+
+    private void showBuktiDialog(String kodeBooking, String namaPelanggan, Pembayaran pb) {
+        JDialog dialog = new JDialog(this, "Bukti Pembayaran — " + kodeBooking, true);
+        dialog.setSize(680, 620);
+        dialog.setMinimumSize(new Dimension(500, 440));
+        dialog.setLocationRelativeTo(this);
+
+        JPanel root = new JPanel(new BorderLayout(0, 14));
+        root.setBackground(COLOR_BG);
+        root.setBorder(new EmptyBorder(18, 20, 18, 20));
+
+        // Metadata
+        DarkCardPanel meta = new DarkCardPanel();
+        meta.setLayout(new GridLayout(2, 3, 12, 6));
+        meta.setBorder(new EmptyBorder(12, 16, 12, 16));
+        meta.add(createMetaItem("Kode Booking", kodeBooking));
+        meta.add(createMetaItem("Pelanggan", namaPelanggan));
+        meta.add(createMetaItem("Nominal", CardPaket.formatRupiah(pb.getNominalDibayar())));
+        meta.add(createMetaItem("Metode", pb.getMetodePembayaran().getLabel()));
+        meta.add(createMetaItem("Status", pb.getStatusVerifikasi().getLabel()));
+        meta.add(createMetaItem("Upload", pb.getTanggalUpload() != null ? pb.getTanggalUpload().format(FMT_DT) : "-"));
+        root.add(meta, BorderLayout.NORTH);
+
+        // Preview area
+        DarkCardPanel previewCard = new DarkCardPanel();
+        previewCard.setLayout(new BorderLayout());
+        previewCard.setBorder(new EmptyBorder(12, 12, 12, 12));
+
+        Path resolved = PembayaranImple.resolveBuktiFile(pb.getBuktiPath());
+        if (resolved == null) {
+            JLabel missing = new JLabel(
+                    "<html><div style='text-align:center;'>File bukti tidak ditemukan atau berada di luar direktori yang diizinkan.<br>Path: "
+                            + CardPaket.escapeHtml(pb.getBuktiPath()) + "</div></html>",
+                    SwingConstants.CENTER
+            );
+            missing.setForeground(COLOR_ERROR);
+            previewCard.add(missing, BorderLayout.CENTER);
+        } else {
+            String lower = resolved.getFileName().toString().toLowerCase();
+            if (lower.endsWith(".pdf")) {
+                JPanel pdfBox = new JPanel();
+                pdfBox.setOpaque(false);
+                pdfBox.setLayout(new BoxLayout(pdfBox, BoxLayout.Y_AXIS));
+
+                JLabel lblPdf = new JLabel("Dokumen PDF: " + resolved.getFileName());
+                lblPdf.setFont(new Font("SansSerif", Font.BOLD, 15));
+                lblPdf.setForeground(COLOR_WHITE);
+                lblPdf.setAlignmentX(CENTER_ALIGNMENT);
+
+                RoundedButton btnOpen = new RoundedButton("Buka PDF", COLOR_PINK, COLOR_BG, COLOR_PINK);
+                btnOpen.setPreferredSize(new Dimension(140, 38));
+                btnOpen.setMaximumSize(new Dimension(160, 38));
+                btnOpen.setAlignmentX(CENTER_ALIGNMENT);
+                btnOpen.addActionListener(e -> {
+                    try {
+                        if (Desktop.isDesktopSupported()) {
+                            Desktop.getDesktop().open(resolved.toFile());
+                        } else {
+                            showWarning("Sistem operasi tidak mendukung pembukaan PDF otomatis.");
+                        }
+                    } catch (IOException ex) {
+                        showWarning("Gagal membuka file PDF.");
+                    }
+                });
+
+                pdfBox.add(Box.createVerticalGlue());
+                pdfBox.add(lblPdf);
+                pdfBox.add(Box.createVerticalStrut(14));
+                pdfBox.add(btnOpen);
+                pdfBox.add(Box.createVerticalGlue());
+                previewCard.add(pdfBox, BorderLayout.CENTER);
+            } else {
+                BufferedImage img = null;
+                try {
+                    img = ImageIO.read(resolved.toFile());
+                } catch (IOException ignored) {
+                    img = null;
+                }
+                if (img != null) {
+                    final BufferedImage finalImg = img;
+                    JPanel canvas = new JPanel() {
+                        @Override
+                        protected void paintComponent(Graphics g) {
+                            super.paintComponent(g);
+                            Graphics2D g2 = (Graphics2D) g.create();
+                            try {
+                                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                                int w = getWidth();
+                                int h = getHeight();
+                                double scale = Math.min((double) w / finalImg.getWidth(), (double) h / finalImg.getHeight());
+                                int dw = (int) Math.round(finalImg.getWidth() * scale);
+                                int dh = (int) Math.round(finalImg.getHeight() * scale);
+                                g2.drawImage(finalImg, (w - dw) / 2, (h - dh) / 2, dw, dh, null);
+                            } finally {
+                                g2.dispose();
+                            }
+                        }
+                    };
+                    canvas.setOpaque(false);
+                    previewCard.add(canvas, BorderLayout.CENTER);
+                } else {
+                    JLabel unreadable = new JLabel("File gambar tidak dapat dibaca.", SwingConstants.CENTER);
+                    unreadable.setForeground(COLOR_ERROR);
+                    previewCard.add(unreadable, BorderLayout.CENTER);
+                }
+            }
+        }
+        root.add(previewCard, BorderLayout.CENTER);
+
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        footer.setOpaque(false);
+
+        if (pb.getStatusVerifikasi() == StatusVerifikasi.MENUNGGU_VERIFIKASI) {
+            RoundedButton btnTolak = createActionBtn("Tolak Bukti", COLOR_ERROR, COLOR_BG);
+            btnTolak.addActionListener(e -> {
+                dialog.dispose();
+                jalankanVerifikasiPembayaran(pb, kodeBooking, false);
+            });
+            RoundedButton btnTerima = createActionBtn("Terima Bukti", COLOR_PINK, COLOR_BG);
+            btnTerima.addActionListener(e -> {
+                dialog.dispose();
+                jalankanVerifikasiPembayaran(pb, kodeBooking, true);
+            });
+            footer.add(btnTolak);
+            footer.add(btnTerima);
+        }
+
+        RoundedButton btnTutup = createActionBtn("Tutup", COLOR_CARD, COLOR_WHITE);
+        btnTutup.addActionListener(e -> dialog.dispose());
+        footer.add(btnTutup);
+        root.add(footer, BorderLayout.SOUTH);
+
+        dialog.setContentPane(root);
+        dialog.setVisible(true);
+    }
+
+    private void prosesLogout() {
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Keluar dari Dashboard Admin?",
+                "Konfirmasi Logout",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE
+        );
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+        final int adminId = currentAdmin.getIdAdmin();
+        final String username = currentAdmin.getUsername();
+        AdminSession.logout();
+
+        SwingWorker<Void, Void> logWorker = new SwingWorker<>() {
+            @Override
+            protected Void doInBackground() {
+                adminDao.logActivity(adminId, "LOGOUT_ADMIN", "AUTH", username, "Admin " + username + " keluar dari dashboard.");
+                return null;
+            }
+        };
+        logWorker.execute();
+
+        new LoginAdmin(halamanPublik).setVisible(true);
+        dispose();
+    }
+
+    private void konfirmasiKeluar() {
+        prosesLogout();
+    }
+
+    private void showWarning(String message) {
+        JOptionPane.showMessageDialog(this, message, "Informasi", JOptionPane.WARNING_MESSAGE);
+    }
+
+    private JLabel createKpiValueLabel(String text) {
+        JLabel lbl = new JLabel(text);
+        lbl.setFont(new Font("Serif", Font.BOLD, 28));
+        lbl.setForeground(COLOR_WHITE);
+        lbl.setAlignmentX(LEFT_ALIGNMENT);
+        return lbl;
+    }
+
+    private JPanel createKpiCard(String title, JLabel valueLabel, String hint, Color accentColor) {
+        DarkCardPanel card = new DarkCardPanel();
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBorder(new EmptyBorder(16, 18, 16, 18));
+
+        JLabel lblTitle = new JLabel(title);
+        lblTitle.setFont(new Font("SansSerif", Font.BOLD, 12));
+        lblTitle.setForeground(COLOR_MUTED);
+        lblTitle.setAlignmentX(LEFT_ALIGNMENT);
+
+        valueLabel.setForeground(accentColor);
+
+        JLabel lblHint = new JLabel(hint);
+        lblHint.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        lblHint.setForeground(COLOR_MUTED);
+        lblHint.setAlignmentX(LEFT_ALIGNMENT);
+
+        card.add(lblTitle);
+        card.add(Box.createVerticalStrut(6));
+        card.add(valueLabel);
+        card.add(Box.createVerticalStrut(4));
+        card.add(lblHint);
+        return card;
+    }
+
+    private JPanel wrapChartCard(String title, JPanel chart) {
+        DarkCardPanel card = new DarkCardPanel();
+        card.setLayout(new BorderLayout(0, 10));
+        card.setBorder(new EmptyBorder(16, 18, 16, 18));
+
+        JLabel lbl = new JLabel(title);
+        lbl.setFont(new Font("Serif", Font.BOLD, 16));
+        lbl.setForeground(COLOR_WHITE);
+
+        card.add(lbl, BorderLayout.NORTH);
+        card.add(chart, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JPanel wrapSectionCard(String title, Component content, String linkLabel, Runnable onLink) {
+        DarkCardPanel card = new DarkCardPanel();
+        card.setLayout(new BorderLayout(0, 10));
+        card.setBorder(new EmptyBorder(16, 18, 16, 18));
+
+        JPanel head = new JPanel(new BorderLayout());
+        head.setOpaque(false);
+
+        JLabel lbl = new JLabel(title);
+        lbl.setFont(new Font("Serif", Font.BOLD, 16));
+        lbl.setForeground(COLOR_WHITE);
+
+        RoundedButton btn = new RoundedButton(linkLabel, COLOR_SIDEBAR, COLOR_PINK, COLOR_BORDER);
+        btn.setHoverBackground(COLOR_PINK);
+        btn.setHoverForeground(COLOR_BG);
+        btn.setPreferredSize(new Dimension(112, 28));
+        btn.setFont(new Font("SansSerif", Font.BOLD, 11));
+        btn.addActionListener(e -> onLink.run());
+
+        head.add(lbl, BorderLayout.WEST);
+        head.add(btn, BorderLayout.EAST);
+
+        card.add(head, BorderLayout.NORTH);
+        card.add(content, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JPanel createMetaItem(String key, String value) {
+        JPanel p = new JPanel();
+        p.setOpaque(false);
+        p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS));
+        JLabel k = new JLabel(key);
+        k.setFont(new Font("SansSerif", Font.PLAIN, 11));
+        k.setForeground(COLOR_MUTED);
+        JLabel v = new JLabel(value != null ? value : "-");
+        v.setFont(new Font("SansSerif", Font.BOLD, 13));
+        v.setForeground(COLOR_WHITE);
+        p.add(k);
+        p.add(v);
+        return p;
+    }
+
+    private RoundedButton createActionBtn(String text, Color bg, Color fg) {
+        RoundedButton btn = new RoundedButton(text, bg, fg, COLOR_BORDER);
+        btn.setHoverBackground(COLOR_PINK_DARK);
+        btn.setHoverForeground(COLOR_BG);
+        btn.setPreferredSize(new Dimension(Math.max(124, text.length() * 8 + 24), 36));
+        return btn;
+    }
+
+    private DefaultTableModel createReadOnlyModel(String[] cols) {
+        return new DefaultTableModel(cols, 0) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+    }
+
+    private JTable createDarkTable(DefaultTableModel model) {
+        JTable table = new JTable(model);
+        table.setBackground(COLOR_CARD);
+        table.setForeground(COLOR_WHITE);
+        table.setGridColor(COLOR_BORDER);
+        table.setRowHeight(32);
+        table.setShowVerticalLines(false);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setSelectionBackground(new Color(0x4A, 0x38, 0x3B));
+        table.setSelectionForeground(COLOR_WHITE);
+        table.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        table.setFillsViewportHeight(true);
+
+        JTableHeader header = table.getTableHeader();
+        header.setBackground(COLOR_SIDEBAR);
+        header.setForeground(COLOR_PINK);
+        header.setFont(new Font("SansSerif", Font.BOLD, 12));
+        header.setPreferredSize(new Dimension(0, 34));
+        header.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, COLOR_BORDER));
+        header.setReorderingAllowed(false);
+
+        DefaultTableCellRenderer cellRenderer = new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable tbl, Object val, boolean selected,
+                                                           boolean focus, int row, int col) {
+                Component c = super.getTableCellRendererComponent(tbl, val, selected, focus, row, col);
+                if (!selected) {
+                    c.setBackground(row % 2 == 0 ? COLOR_CARD : COLOR_CARD_ALT);
+                    c.setForeground(COLOR_WHITE);
+                }
+                setBorder(new EmptyBorder(0, 10, 0, 10));
+                return c;
+            }
+        };
+        table.setDefaultRenderer(Object.class, cellRenderer);
+        return table;
+    }
+
+    private JScrollPane createDarkScrollPane(JTable table) {
+        JScrollPane sp = new JScrollPane(table);
+        sp.setBorder(BorderFactory.createLineBorder(COLOR_BORDER, 1, true));
+        sp.getViewport().setBackground(COLOR_CARD);
+        sp.getVerticalScrollBar().setUnitIncrement(14);
+        return sp;
+    }
+
+    private static final class DashboardSnapshot {
+        final StatistikDashboard stats;
+        final List<TitikPendapatanBulan> revSeries;
+        final List<TitikBookingBulan> bookSeries;
+        final List<Booking> bookings;
+        final List<AntreanPembayaranItem> payments;
+        final List<AktivitasItem> logs;
+
+        DashboardSnapshot(StatistikDashboard stats, List<TitikPendapatanBulan> revSeries,
+                          List<TitikBookingBulan> bookSeries, List<Booking> bookings,
+                          List<AntreanPembayaranItem> payments, List<AktivitasItem> logs) {
+            this.stats = stats;
+            this.revSeries = revSeries;
+            this.bookSeries = bookSeries;
+            this.bookings = bookings;
+            this.payments = payments;
+            this.logs = logs;
+        }
+    }
+
+    private static class DarkCardPanel extends JPanel {
+        public DarkCardPanel() {
+            setOpaque(false);
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                RoundRectangle2D shape = new RoundRectangle2D.Double(1, 1, getWidth() - 3, getHeight() - 3, 14, 14);
+                g2.setColor(COLOR_CARD);
+                g2.fill(shape);
+                g2.setColor(COLOR_BORDER);
+                g2.draw(shape);
+            } finally {
+                g2.dispose();
+            }
+            super.paintComponent(g);
+        }
+    }
+
+    private static class SidebarNavButton extends JButton {
+        private boolean active = false;
+        private boolean hovered = false;
+
+        public SidebarNavButton(String text) {
+            super(text);
+            setHorizontalAlignment(SwingConstants.LEFT);
+            setFont(new Font("SansSerif", Font.BOLD, 13));
+            setForeground(COLOR_MUTED);
+            setBorder(new EmptyBorder(10, 14, 10, 12));
+            setFocusPainted(false);
+            setContentAreaFilled(false);
+            setOpaque(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+            setAlignmentX(LEFT_ALIGNMENT);
+
+            addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseEntered(java.awt.event.MouseEvent e) {
+                    hovered = true;
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(java.awt.event.MouseEvent e) {
+                    hovered = false;
+                    repaint();
+                }
+            });
+        }
+
+        public void setActive(boolean active) {
+            this.active = active;
+            setForeground(active ? COLOR_BG : COLOR_MUTED);
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                if (active) {
+                    g2.setColor(COLOR_PINK);
+                    g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+                } else if (hovered) {
+                    g2.setColor(COLOR_CARD);
+                    g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+                }
+            } finally {
+                g2.dispose();
+            }
+            super.paintComponent(g);
+        }
+    }
+
+    /** Grafik batang pendapatan bulanan (Java2D murni, tanpa library eksternal). */
+    private static class RevenueBarChartPanel extends JPanel {
+        private List<TitikPendapatanBulan> data = new ArrayList<>();
+
+        public RevenueBarChartPanel() {
+            setOpaque(false);
+            setPreferredSize(new Dimension(360, 190));
+        }
+
+        public void setData(List<TitikPendapatanBulan> data) {
+            this.data = data != null ? data : new ArrayList<>();
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int w = getWidth();
+                int h = getHeight();
+                int padLeft = 56;
+                int padRight = 16;
+                int padTop = 18;
+                int padBottom = 30;
+                int plotW = Math.max(40, w - padLeft - padRight);
+                int plotH = Math.max(40, h - padTop - padBottom);
+
+                double maxVal = 0;
+                for (TitikPendapatanBulan d : data) {
+                    maxVal = Math.max(maxVal, d.getNominal().doubleValue());
+                }
+                if (data.isEmpty() || maxVal <= 0) {
+                    drawEmptyChart(g2, w, h, "Belum ada transaksi pendapatan pada periode ini");
+                    return;
+                }
+
+                // Garis bantu horizontal
+                g2.setFont(new Font("SansSerif", Font.PLAIN, 10));
+                for (int i = 0; i <= 3; i++) {
+                    int y = padTop + plotH - (int) Math.round(plotH * (i / 3.0));
+                    g2.setColor(COLOR_BORDER);
+                    g2.drawLine(padLeft, y, padLeft + plotW, y);
+                    double tickVal = maxVal * (i / 3.0);
+                    g2.setColor(COLOR_MUTED);
+                    g2.drawString(formatCompactRp(tickVal), 4, y + 4);
+                }
+
+                int count = data.size();
+                int slotW = plotW / Math.max(count, 1);
+                int barW = Math.max(16, Math.min(44, slotW - 18));
+
+                FontMetrics fm = g2.getFontMetrics();
+                for (int i = 0; i < count; i++) {
+                    TitikPendapatanBulan d = data.get(i);
+                    double ratio = d.getNominal().doubleValue() / maxVal;
+                    int barH = Math.max(d.getNominal().doubleValue() > 0 ? 4 : 0, (int) Math.round(ratio * plotH));
+                    int x = padLeft + i * slotW + (slotW - barW) / 2;
+                    int y = padTop + plotH - barH;
+
+                    g2.setColor(COLOR_PINK);
+                    g2.fillRoundRect(x, y, barW, barH, 8, 8);
+
+                    String label = d.getLabelBulan();
+                    g2.setColor(COLOR_MUTED);
+                    g2.drawString(label, x + (barW - fm.stringWidth(label)) / 2, h - 10);
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+
+        private String formatCompactRp(double v) {
+            if (v >= 1_000_000) {
+                return String.format("%.1fjt", v / 1_000_000.0);
+            }
+            if (v >= 1_000) {
+                return Math.round(v / 1_000.0) + "rb";
+            }
+            return String.valueOf(Math.round(v));
+        }
+    }
+
+    /** Grafik garis jumlah booking bulanan (Java2D murni). */
+    private static class BookingLineChartPanel extends JPanel {
+        private List<TitikBookingBulan> data = new ArrayList<>();
+
+        public BookingLineChartPanel() {
+            setOpaque(false);
+            setPreferredSize(new Dimension(360, 190));
+        }
+
+        public void setData(List<TitikBookingBulan> data) {
+            this.data = data != null ? data : new ArrayList<>();
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            try {
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int w = getWidth();
+                int h = getHeight();
+                int padLeft = 36;
+                int padRight = 20;
+                int padTop = 20;
+                int padBottom = 30;
+                int plotW = Math.max(40, w - padLeft - padRight);
+                int plotH = Math.max(40, h - padTop - padBottom);
+
+                int maxVal = 0;
+                for (TitikBookingBulan d : data) {
+                    maxVal = Math.max(maxVal, d.getJumlah());
+                }
+                if (data.isEmpty() || maxVal <= 0) {
+                    drawEmptyChart(g2, w, h, "Belum ada booking tercatat pada periode ini");
+                    return;
+                }
+
+                g2.setFont(new Font("SansSerif", Font.PLAIN, 10));
+                int steps = Math.min(maxVal, 4);
+                for (int i = 0; i <= steps; i++) {
+                    int y = padTop + plotH - (int) Math.round(plotH * (i / (double) Math.max(steps, 1)));
+                    g2.setColor(COLOR_BORDER);
+                    g2.drawLine(padLeft, y, padLeft + plotW, y);
+                    int tick = (int) Math.round(maxVal * (i / (double) Math.max(steps, 1)));
+                    g2.setColor(COLOR_MUTED);
+                    g2.drawString(String.valueOf(tick), 10, y + 4);
+                }
+
+                int count = data.size();
+                int[] xs = new int[count];
+                int[] ys = new int[count];
+                for (int i = 0; i < count; i++) {
+                    xs[i] = count == 1
+                            ? padLeft + plotW / 2
+                            : padLeft + (int) Math.round(plotW * (i / (double) (count - 1)));
+                    double ratio = data.get(i).getJumlah() / (double) maxVal;
+                    ys[i] = padTop + plotH - (int) Math.round(ratio * plotH);
+                }
+
+                if (count > 1) {
+                    Path2D line = new Path2D.Double();
+                    line.moveTo(xs[0], ys[0]);
+                    for (int i = 1; i < count; i++) {
+                        line.lineTo(xs[i], ys[i]);
+                    }
+                    g2.setColor(COLOR_PINK);
+                    g2.setStroke(new BasicStroke(2.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g2.draw(line);
+                }
+
+                FontMetrics fm = g2.getFontMetrics();
+                for (int i = 0; i < count; i++) {
+                    g2.setColor(COLOR_WHITE);
+                    g2.fillOval(xs[i] - 4, ys[i] - 4, 8, 8);
+                    g2.setColor(COLOR_PINK);
+                    g2.drawOval(xs[i] - 4, ys[i] - 4, 8, 8);
+
+                    String valStr = String.valueOf(data.get(i).getJumlah());
+                    g2.setColor(COLOR_WHITE);
+                    g2.drawString(valStr, xs[i] - fm.stringWidth(valStr) / 2, ys[i] - 9);
+
+                    String label = data.get(i).getLabelBulan();
+                    g2.setColor(COLOR_MUTED);
+                    g2.drawString(label, xs[i] - fm.stringWidth(label) / 2, h - 10);
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    private static void drawEmptyChart(Graphics2D g2, int w, int h, String message) {
+        g2.setColor(COLOR_MUTED);
+        g2.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        FontMetrics fm = g2.getFontMetrics();
+        g2.drawString(message, Math.max(8, (w - fm.stringWidth(message)) / 2), h / 2);
+    }
+}

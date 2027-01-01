@@ -94,11 +94,31 @@ public class PaketFotoPage extends JFrame {
         lblStatus.setForeground(CardPaket.COLOR_MUTED_TEXT);
 
         btnRefresh = new RoundedButton("Muat Ulang", CardPaket.COLOR_CREAM, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_BORDER);
-        btnRefresh.setPreferredSize(new Dimension(120, 36));
+        btnRefresh.setPreferredSize(new Dimension(112, 36));
         btnRefresh.addActionListener(e -> loadActivePackages());
+
+        RoundedButton btnCekBooking = new RoundedButton("Cek Booking", CardPaket.COLOR_DUSTY_PINK, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_DUSTY_PINK);
+        btnCekBooking.setHoverBackground(CardPaket.COLOR_DUSTY_PINK_DARK);
+        btnCekBooking.setHoverForeground(Color.WHITE);
+        btnCekBooking.setPreferredSize(new Dimension(122, 36));
+        btnCekBooking.addActionListener(e -> {
+            CekBookingPage page = new CekBookingPage(this);
+            setVisible(false);
+            page.setVisible(true);
+        });
+
+        RoundedButton btnAdmin = new RoundedButton("Admin", CardPaket.COLOR_WHITE, CardPaket.COLOR_MUTED_TEXT, CardPaket.COLOR_BORDER);
+        btnAdmin.setPreferredSize(new Dimension(84, 36));
+        btnAdmin.addActionListener(e -> {
+            LoginAdmin login = new LoginAdmin(this);
+            setVisible(false);
+            login.setVisible(true);
+        });
 
         headerActions.add(lblStatus);
         headerActions.add(btnRefresh);
+        headerActions.add(btnCekBooking);
+        headerActions.add(btnAdmin);
         header.add(headerActions, BorderLayout.EAST);
         root.add(header, BorderLayout.NORTH);
 

@@ -17,10 +17,15 @@ Tahap yang selesai:
   - Sistem kedaluwarsa otomatis idempotent (`prosesBookingKedaluwarsa()`, zona waktu `Asia/Makassar` WITA) dijalankan saat startup `Main.java`, sebelum memuat slot jadwal, dan sebelum menyimpan booking baru; tidak menyentuh `MENUNGGU_VERIFIKASI` / pembayaran terverifikasi / dibatalkan.
   - Dialog konfirmasi saat nomor HP sudah terdaftar atas nama berbeda (tanpa mengubah data lama secara otomatis).
   - `PembayaranInterface`, `PembayaranImple`, dan `PembayaranPage` (Transfer Bank & QRIS Simulasi, validasi bukti JPG/JPEG/PNG/PDF maks. 5 MB + cek magic bytes + nama file UUID ke `uploads/pembayaran/`, hanya ubah `status_pembayaran` ke `MENUNGGU_VERIFIKASI`).
+- **Tahap 6 — Cek Booking & Admin**:
+  - `CekBookingPage` (tema *Soft Elegant*): pencarian wajib kode booking + nomor HP ter-normalisasi, menjalankan kedaluwarsa otomatis terlebih dahulu, menampilkan alasan penolakan bukti, tombol `"Lanjutkan Pembayaran"` (`BELUM_DIBAYAR`) dan `"Upload Ulang Bukti"` (`DITOLAK`), serta memblokir pembayaran untuk booking `KEDALUWARSA` / `DIBATALKAN` / `DITOLAK` / `SELESAI`.
+  - `AdminSession`, `AdminInterface`, `AdminImple`, dan `LoginAdmin` (tema *Dark Elegant*): autentikasi PBKDF2WithHmacSHA256 melalui `PasswordUtil`, pembersihan buffer password `char[]`, tanpa registrasi admin publik, dan pencatatan `activity_log`.
+  - `DashboardInterface`, `DashboardImple`, dan `DashboardAdmin` (tema *Dark Elegant*): dilindungi guard `AdminSession`, 6 KPI langsung dari agregasi SQL, 2 grafik Java2D (pendapatan & jumlah booking 6 bulan), manajemen booking (cari/detail/terima/tolak beserta pelepasan slot), antrean verifikasi pembayaran, preview bukti aman (`uploads/pembayaran/` & `assets/demo/`), serta log aktivitas admin.
+  - Verifikasi pembayaran transaksional (`PembayaranImple.verifikasiSetujuiDp` & `verifikasiTolakDp`) dengan penguncian `booking -> pembayaran` (`FOR UPDATE`), pencegah transaksi ganda, pencatatan `id_admin_verifikator`, `tanggal_verifikasi`, `transaksi`, `activity_log`, dan `notifikasi`.
 
 > **Catatan Kejujuran Teknis**:
 > 1. Lingkungan pembuatan project ini tidak memiliki `javac`/JDK, MySQL server, maupun Apache NetBeans. Karena itu seluruh file `.java` **belum dikompilasi/diuji terhadap MySQL hidup** di sini dan perlu Anda compile/jalankan di NetBeans 31 + XAMPP lokal.
-> 2. Saya **tidak membuat file `.form` palsu**. `PaketFotoPage`, `BookingPage`, `PembayaranPage`, dan `CardPaket` saat ini ditulis secara programatik (tanpa metadata XML `.form`), sehingga **belum dapat diedit langsung melalui tab Design (GUI Builder) NetBeans** sampai dibuat ulang sebagai *JFrame Form / JPanel Form* di dalam NetBeans.
+> 2. Saya **tidak membuat file `.form` palsu**. `PaketFotoPage`, `BookingPage`, `PembayaranPage`, `CekBookingPage`, `LoginAdmin`, `DashboardAdmin`, dan `CardPaket` saat ini ditulis secara programatik (tanpa metadata XML `.form`), sehingga **belum dapat diedit langsung melalui tab Design (GUI Builder) NetBeans** sampai dibuat ulang sebagai *JFrame Form / JPanel Form* di dalam NetBeans.
 
 ## Struktur Folder
 ```text
@@ -29,13 +34,14 @@ FotoStudio/
 │   └── demo/                  # 12 gambar placeholder data demonstrasi (ikut GitHub)
 ├── src/
 │   ├── Entity/                # 13 POJO Entity + Enum status (sesuai tabel MySQL)
-│   ├── Interface/             # Kontrak DAO (PaketFoto, KonsepFoto, Pelanggan, Jadwal, Booking, Pembayaran)
+│   ├── Interface/             # Kontrak DAO (PaketFoto, KonsepFoto, Pelanggan, Jadwal, Booking, Pembayaran, Admin, Dashboard)
 │   ├── Imple/                 # Implementasi JDBC & transaksi
 │   ├── Koneksi/               # Koneksi.java (JDBC + config.properties + APP_ZONE Asia/Makassar)
 │   └── fotostudio/
 │       ├── Main.java          # Entry point Swing -> cek DB -> expiry -> PaketFotoPage
+│       ├── AdminSession.java  # Pengelola sesi login admin in-memory (tanpa password hash)
 │       ├── PasswordUtil.java  # PBKDF2WithHmacSHA256 hash & verify
-│       ├── halaman/           # PaketFotoPage, BookingPage, PembayaranPage (programatik, belum ada .form)
+│       ├── halaman/           # PaketFotoPage, BookingPage, PembayaranPage, CekBookingPage, LoginAdmin, DashboardAdmin (programatik, belum ada .form)
 │       └── komponen/          # CardPaket.java (Soft Elegant reusable card)
 ├── database/
 │   ├── fotostudio_db.sql      # Schema lengkap + data demonstrasi

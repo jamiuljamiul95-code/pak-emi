@@ -140,10 +140,22 @@ public class PembayaranImple implements PembayaranInterface {
 
                 // Penting: hanya ubah status_pembayaran menjadi MENUNGGU_VERIFIKASI.
                 // Status booking TETAP menunggu keputusan admin dan TIDAK otomatis menjadi DITERIMA/LUNAS.
-                String updateBookingSql = "UPDATE booking SET status_pembayaran = ? WHERE id_booking = ?";
+                // Jika sebelumnya ditolak lalu pelanggan upload ulang, bersihkan alasan penolakan lama pada booking.
+                String updateBookingSql = "UPDATE booking SET status_pembayaran = ?, alasan_penolakan = NULL WHERE id_booking = ?";
                 try (PreparedStatement ps = conn.prepareStatement(updateBookingSql)) {
                     ps.setString(1, StatusPembayaran.MENUNGGU_VERIFIKASI.name());
                     ps.setInt(2, idBooking);
+                    ps.executeUpdate();
+                }
+
+                // Catat notifikasi untuk admin agar segera memeriksa bukti
+                String notifSql = "INSERT INTO notifikasi (tipe_penerima, id_booking, judul, pesan, kategori, is_read, created_at) "
+                        + "VALUES ('ADMIN', ?, ?, ?, 'PEMBAYARAN', 0, ?)";
+                try (PreparedStatement ps = conn.prepareStatement(notifSql)) {
+                    ps.setInt(1, idBooking);
+                    ps.setString(2, "Bukti Pembayaran DP Masuk");
+                    ps.setString(3, "Bukti pembayaran DP untuk booking " + snapshot.kodeBooking + " menunggu verifikasi admin.");
+                    ps.setTimestamp(4, Timestamp.valueOf(sekarangWita));
                     ps.executeUpdate();
                 }
 
@@ -198,6 +210,269 @@ public class PembayaranImple implements PembayaranInterface {
             }
         }
         return list;
+    }
+
+    @Override
+    public Optional<Pembayaran> findLatestByBooking(int idBooking) throws SQLException {
+        if (idBooking <= 0) {
+            return Optional.empty();
+        }
+        String sql = SELECT_BASE + " WHERE id_booking = ? ORDER BY tanggal_upload DESC, id_pembayaran DESC LIMIT 1";
+        try (Connection conn = Koneksi.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idBooking);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapRow(rs));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public void verifikasiSetujuiDp(int idPembayaran, int idAdmin) throws SQLException {
+        if (idPembayaran <= 0 || idAdmin <= 0) {
+            throw new IllegalArgumentException("Data pembayaran atau admin tidak valid.");
+        }
+        LocalDateTime sekarangWita = LocalDateTime.now(Koneksi.APP_ZONE);
+
+        try (Connection conn = Koneksi.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                // 1. Baca id_booking terlebih dahulu lalu kunci booking -> pembayaran agar urutan lock konsisten
+                int idBooking = findBookingIdByPembayaran(conn, idPembayaran);
+                BookingSnapshot booking = lockBookingForPayment(conn, idBooking);
+                Pembayaran pembayaran = lockPembayaranForUpdate(conn, idPembayaran);
+
+                if (pembayaran.getStatusVerifikasi() != StatusVerifikasi.MENUNGGU_VERIFIKASI) {
+                    throw new IllegalStateException(
+                            "Bukti pembayaran ini sudah diproses dengan status: "
+                                    + pembayaran.getStatusVerifikasi().getLabel() + "."
+                    );
+                }
+
+                if (booking.statusBooking == StatusBooking.DIBATALKAN
+                        || booking.statusBooking == StatusBooking.DITOLAK
+                        || booking.statusBooking == StatusBooking.KEDALUWARSA
+                        || booking.statusBooking == StatusBooking.SELESAI) {
+                    throw new IllegalStateException(
+                            "Verifikasi tidak dapat dilakukan karena booking berstatus "
+                                    + booking.statusBooking.getLabel() + "."
+                    );
+                }
+                if (booking.statusPembayaran != StatusPembayaran.MENUNGGU_VERIFIKASI) {
+                    throw new IllegalStateException(
+                            "Status pembayaran booking saat ini adalah "
+                                    + booking.statusPembayaran.getLabel() + " (tidak menunggu verifikasi)."
+                    );
+                }
+
+                // 3. Cegah pencatatan transaksi pembayaran ganda untuk bukti yang sama
+                if (hasExistingTransaksiPembayaran(conn, idPembayaran)) {
+                    throw new IllegalStateException("Transaksi untuk bukti pembayaran ini sudah tercatat sebelumnya.");
+                }
+
+                // 4. Perbarui status pembayaran menjadi DISETUJUI beserta admin & waktu verifikasi
+                String updPembayaran = "UPDATE pembayaran SET status_verifikasi = 'DISETUJUI', "
+                        + "alasan_penolakan = NULL, id_admin_verifikator = ?, tanggal_verifikasi = ? "
+                        + "WHERE id_pembayaran = ? AND status_verifikasi = 'MENUNGGU_VERIFIKASI'";
+                int affectedPay;
+                try (PreparedStatement ps = conn.prepareStatement(updPembayaran)) {
+                    ps.setInt(1, idAdmin);
+                    ps.setTimestamp(2, Timestamp.valueOf(sekarangWita));
+                    ps.setInt(3, idPembayaran);
+                    affectedPay = ps.executeUpdate();
+                }
+                if (affectedPay != 1) {
+                    throw new IllegalStateException("Bukti pembayaran sudah diverifikasi oleh proses lain.");
+                }
+
+                // 5. Tentukan status pembayaran booking sesuai jenis pembayaran (DP vs PENUH/PELUNASAN)
+                StatusPembayaran nextPayStatus =
+                        (pembayaran.getJenisPembayaran() == JenisPembayaran.DP)
+                                ? StatusPembayaran.DP_TERVERIFIKASI
+                                : StatusPembayaran.LUNAS;
+
+                // 6. Perbarui status booking menjadi DITERIMA dan status pembayaran menjadi DP_TERVERIFIKASI/LUNAS
+                String updBooking = "UPDATE booking SET status_booking = ?, status_pembayaran = ?, alasan_penolakan = NULL "
+                        + "WHERE id_booking = ? AND status_pembayaran = 'MENUNGGU_VERIFIKASI'";
+                int affectedBooking;
+                try (PreparedStatement ps = conn.prepareStatement(updBooking)) {
+                    ps.setString(1, StatusBooking.DITERIMA.name());
+                    ps.setString(2, nextPayStatus.name());
+                    ps.setInt(3, pembayaran.getIdBooking());
+                    affectedBooking = ps.executeUpdate();
+                }
+                if (affectedBooking != 1) {
+                    throw new IllegalStateException("Status booking berubah sebelum verifikasi selesai. Silakan muat ulang.");
+                }
+
+                // 7. Catat buku besar transaksi pembayaran
+                String kodeTransaksi = generateKodeTransaksi(conn, sekarangWita.getYear());
+                String insTransaksi = "INSERT INTO transaksi ("
+                        + "kode_transaksi, id_booking, id_pembayaran, jenis_transaksi, "
+                        + "metode, nominal, status, keterangan, tanggal_transaksi"
+                        + ") VALUES (?, ?, ?, 'PEMBAYARAN', ?, ?, 'BERHASIL', ?, ?)";
+                String ketTrx = pembayaran.getJenisPembayaran().name() + " terverifikasi untuk booking "
+                        + booking.kodeBooking;
+                try (PreparedStatement ps = conn.prepareStatement(insTransaksi)) {
+                    ps.setString(1, kodeTransaksi);
+                    ps.setInt(2, pembayaran.getIdBooking());
+                    ps.setInt(3, idPembayaran);
+                    ps.setString(4, pembayaran.getMetodePembayaran().name());
+                    ps.setBigDecimal(5, pembayaran.getNominalDibayar());
+                    ps.setString(6, ketTrx);
+                    ps.setTimestamp(7, Timestamp.valueOf(sekarangWita));
+                    ps.executeUpdate();
+                }
+
+                // 8. Catat activity_log & notifikasi pelanggan
+                insertActivityLog(conn, idAdmin, "VERIFIKASI_PEMBAYARAN_SETUJU", "PEMBAYARAN",
+                        booking.kodeBooking,
+                        "Menyetujui bukti " + pembayaran.getJenisPembayaran().name() + " (" + kodeTransaksi + ") untuk "
+                                + booking.kodeBooking + ".",
+                        sekarangWita);
+                insertNotifikasiPelanggan(conn, pembayaran.getIdBooking(), "Pembayaran DP Disetujui",
+                        "Pembayaran " + pembayaran.getJenisPembayaran().name() + " untuk booking "
+                                + booking.kodeBooking + " telah diverifikasi. Booking Anda diterima.",
+                        sekarangWita);
+
+                conn.commit();
+            } catch (RuntimeException | SQLException ex) {
+                Koneksi.rollbackQuietly(conn);
+                throw ex;
+            } finally {
+                try {
+                    conn.setAutoCommit(previousAutoCommit);
+                } catch (SQLException ignored) {
+                    // Abaikan bila koneksi sudah tertutup
+                }
+            }
+        }
+    }
+
+    @Override
+    public void verifikasiTolakDp(int idPembayaran, int idAdmin, String alasan) throws SQLException {
+        if (idPembayaran <= 0 || idAdmin <= 0) {
+            throw new IllegalArgumentException("Data pembayaran atau admin tidak valid.");
+        }
+        String alasanBersih = alasan != null ? alasan.trim() : "";
+        if (alasanBersih.isEmpty()) {
+            throw new IllegalArgumentException("Alasan penolakan bukti pembayaran wajib diisi.");
+        }
+        LocalDateTime sekarangWita = LocalDateTime.now(Koneksi.APP_ZONE);
+
+        try (Connection conn = Koneksi.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                // 1. Kunci booking terlebih dahulu lalu pembayaran agar urutan lock konsisten
+                int idBooking = findBookingIdByPembayaran(conn, idPembayaran);
+                BookingSnapshot booking = lockBookingForPayment(conn, idBooking);
+                Pembayaran pembayaran = lockPembayaranForUpdate(conn, idPembayaran);
+
+                if (pembayaran.getStatusVerifikasi() != StatusVerifikasi.MENUNGGU_VERIFIKASI) {
+                    throw new IllegalStateException(
+                            "Bukti pembayaran ini sudah diproses dengan status: "
+                                    + pembayaran.getStatusVerifikasi().getLabel() + "."
+                    );
+                }
+                if (booking.statusPembayaran != StatusPembayaran.MENUNGGU_VERIFIKASI) {
+                    throw new IllegalStateException(
+                            "Status pembayaran booking saat ini adalah "
+                                    + booking.statusPembayaran.getLabel() + " (tidak menunggu verifikasi)."
+                    );
+                }
+
+                // 2. Perbarui status pembayaran menjadi DITOLAK beserta alasan & admin verifikator
+                String updPembayaran = "UPDATE pembayaran SET status_verifikasi = 'DITOLAK', "
+                        + "alasan_penolakan = ?, id_admin_verifikator = ?, tanggal_verifikasi = ? "
+                        + "WHERE id_pembayaran = ? AND status_verifikasi = 'MENUNGGU_VERIFIKASI'";
+                int affectedPay;
+                try (PreparedStatement ps = conn.prepareStatement(updPembayaran)) {
+                    ps.setString(1, alasanBersih);
+                    ps.setInt(2, idAdmin);
+                    ps.setTimestamp(3, Timestamp.valueOf(sekarangWita));
+                    ps.setInt(4, idPembayaran);
+                    affectedPay = ps.executeUpdate();
+                }
+                if (affectedPay != 1) {
+                    throw new IllegalStateException("Bukti pembayaran sudah diproses sebelumnya.");
+                }
+
+                // 3. Status pembayaran booking menjadi DITOLAK agar pelanggan dapat upload ulang dari Cek Booking.
+                //    Slot jadwal & status booking tetap terjaga selama belum melewati batas waktu / dibatalkan.
+                String updBooking = "UPDATE booking SET status_pembayaran = 'DITOLAK', alasan_penolakan = ? "
+                        + "WHERE id_booking = ? AND status_pembayaran = 'MENUNGGU_VERIFIKASI'";
+                try (PreparedStatement ps = conn.prepareStatement(updBooking)) {
+                    ps.setString(1, alasanBersih);
+                    ps.setInt(2, pembayaran.getIdBooking());
+                    ps.executeUpdate();
+                }
+
+                // 4. Catat activity_log & notifikasi pelanggan
+                insertActivityLog(conn, idAdmin, "VERIFIKASI_PEMBAYARAN_TOLAK", "PEMBAYARAN",
+                        booking.kodeBooking,
+                        "Menolak bukti pembayaran untuk " + booking.kodeBooking + ". Alasan: " + alasanBersih,
+                        sekarangWita);
+                insertNotifikasiPelanggan(conn, pembayaran.getIdBooking(), "Bukti Pembayaran Ditolak",
+                        "Bukti pembayaran untuk booking " + booking.kodeBooking
+                                + " ditolak. Alasan: " + alasanBersih
+                                + ". Silakan unggah ulang bukti melalui menu Cek Booking.",
+                        sekarangWita);
+
+                conn.commit();
+            } catch (RuntimeException | SQLException ex) {
+                Koneksi.rollbackQuietly(conn);
+                throw ex;
+            } finally {
+                try {
+                    conn.setAutoCommit(previousAutoCommit);
+                } catch (SQLException ignored) {
+                    // Abaikan bila koneksi sudah tertutup
+                }
+            }
+        }
+    }
+
+    /**
+     * Mencari file bukti pembayaran lokal secara aman (hanya dalam folder
+     * {@code uploads/pembayaran/} atau {@code assets/demo/}).
+     */
+    public static Path resolveBuktiFile(String relativePath) {
+        if (relativePath == null || relativePath.isBlank()) {
+            return null;
+        }
+        String normalized = relativePath.trim().replace('\\', '/');
+        if (normalized.contains("..") || normalized.startsWith("/") || normalized.contains(":")) {
+            return null;
+        }
+        if (!normalized.startsWith("uploads/pembayaran/") && !normalized.startsWith("assets/demo/")) {
+            return null;
+        }
+        if (normalized.startsWith("uploads/pembayaran/")) {
+            String fileName = normalized.substring("uploads/pembayaran/".length());
+            if (!fileName.contains("/")) {
+                Path configuredBase = Koneksi.getUploadsDir().resolve("pembayaran").normalize();
+                Path configuredFile = configuredBase.resolve(fileName).normalize();
+                if (configuredFile.startsWith(configuredBase) && Files.isRegularFile(configuredFile)) {
+                    return configuredFile;
+                }
+            }
+        }
+        Path[] roots = new Path[] {
+            Path.of(".").toAbsolutePath().normalize(),
+            Path.of("FotoStudio").toAbsolutePath().normalize()
+        };
+        for (Path root : roots) {
+            Path candidate = root.resolve(normalized).normalize();
+            if (candidate.startsWith(root) && Files.isRegularFile(candidate)) {
+                return candidate;
+            }
+        }
+        return null;
     }
 
     @Override
@@ -305,6 +580,94 @@ public class PembayaranImple implements PembayaranInterface {
             } catch (IOException ignored) {
                 // Abaikan jika gagal membersihkan file sementara
             }
+        }
+    }
+
+    private int findBookingIdByPembayaran(Connection conn, int idPembayaran) throws SQLException {
+        String sql = "SELECT id_booking FROM pembayaran WHERE id_pembayaran = ?";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idPembayaran);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalStateException("Data pembayaran tidak ditemukan.");
+                }
+                return rs.getInt("id_booking");
+            }
+        }
+    }
+
+    private Pembayaran lockPembayaranForUpdate(Connection conn, int idPembayaran) throws SQLException {
+        String sql = SELECT_BASE + " WHERE id_pembayaran = ? FOR UPDATE";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idPembayaran);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new IllegalStateException("Data pembayaran tidak ditemukan.");
+                }
+                return mapRow(rs);
+            }
+        }
+    }
+
+    private boolean hasExistingTransaksiPembayaran(Connection conn, int idPembayaran) throws SQLException {
+        String sql = "SELECT id_transaksi FROM transaksi "
+                + "WHERE id_pembayaran = ? AND jenis_transaksi = 'PEMBAYARAN' LIMIT 1 FOR UPDATE";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idPembayaran);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private String generateKodeTransaksi(Connection conn, int year) throws SQLException {
+        String prefix = "TRX-" + year + "-";
+        String sql = "SELECT kode_transaksi FROM transaksi WHERE kode_transaksi LIKE ? "
+                + "ORDER BY kode_transaksi DESC LIMIT 1 FOR UPDATE";
+        int nextNumber = 1;
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, prefix + "%");
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    String lastCode = rs.getString("kode_transaksi");
+                    if (lastCode != null && lastCode.startsWith(prefix)) {
+                        try {
+                            nextNumber = Integer.parseInt(lastCode.substring(prefix.length())) + 1;
+                        } catch (NumberFormatException ignored) {
+                            nextNumber = 1;
+                        }
+                    }
+                }
+            }
+        }
+        return String.format("%s%04d", prefix, nextNumber);
+    }
+
+    private void insertActivityLog(Connection conn, int idAdmin, String aksi, String modul,
+                                   String targetKode, String keterangan, LocalDateTime waktu) throws SQLException {
+        String sql = "INSERT INTO activity_log (id_admin, aksi, modul, target_kode, keterangan, created_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idAdmin);
+            ps.setString(2, aksi);
+            ps.setString(3, modul);
+            ps.setString(4, targetKode);
+            ps.setString(5, keterangan);
+            ps.setTimestamp(6, Timestamp.valueOf(waktu));
+            ps.executeUpdate();
+        }
+    }
+
+    private void insertNotifikasiPelanggan(Connection conn, int idBooking, String judul,
+                                           String pesan, LocalDateTime waktu) throws SQLException {
+        String sql = "INSERT INTO notifikasi (tipe_penerima, id_booking, judul, pesan, kategori, is_read, created_at) "
+                + "VALUES ('PELANGGAN', ?, ?, ?, 'PEMBAYARAN', 0, ?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idBooking);
+            ps.setString(2, judul);
+            ps.setString(3, pesan);
+            ps.setTimestamp(4, Timestamp.valueOf(waktu));
+            ps.executeUpdate();
         }
     }
 

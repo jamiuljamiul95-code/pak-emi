@@ -136,13 +136,16 @@ public class PembayaranPage extends JFrame {
         ));
         header.add(CardPaket.createLogoBadge(), BorderLayout.WEST);
 
+        String labelKembali = (halamanDaftarPaket instanceof CekBookingPage)
+                ? "← Kembali ke Cek Booking"
+                : "← Kembali ke Daftar Paket";
         RoundedButton btnKembaliHeader = new RoundedButton(
-                "← Kembali ke Daftar Paket",
+                labelKembali,
                 CardPaket.COLOR_CREAM,
                 CardPaket.COLOR_DARK_TEXT,
                 CardPaket.COLOR_BORDER
         );
-        btnKembaliHeader.setPreferredSize(new Dimension(210, 36));
+        btnKembaliHeader.setPreferredSize(new Dimension(215, 36));
         btnKembaliHeader.addActionListener(e -> kembaliKeDaftarPaket());
         header.add(btnKembaliHeader, BorderLayout.EAST);
         root.add(header, BorderLayout.NORTH);
@@ -257,6 +260,27 @@ public class PembayaranPage extends JFrame {
             ));
             lblBatas.setAlignmentX(LEFT_ALIGNMENT);
             summaryCard.add(lblBatas);
+        }
+
+        if (booking.getStatusPembayaran() == StatusPembayaran.DITOLAK) {
+            summaryCard.add(Box.createVerticalStrut(12));
+            String alasanTolak = (booking.getAlasanPenolakan() != null && !booking.getAlasanPenolakan().isBlank())
+                    ? booking.getAlasanPenolakan()
+                    : "Bukti sebelumnya belum sesuai. Silakan unggah ulang bukti yang valid.";
+            JLabel lblTolak = new JLabel(
+                    "<html><body style='width:270px;'><b>Bukti Sebelumnya Ditolak</b><br>"
+                            + CardPaket.escapeHtml(alasanTolak) + "</body></html>"
+            );
+            lblTolak.setFont(new Font("SansSerif", Font.PLAIN, 12));
+            lblTolak.setForeground(COLOR_ERROR);
+            lblTolak.setOpaque(true);
+            lblTolak.setBackground(new Color(0xFB, 0xEE, 0xEE));
+            lblTolak.setBorder(BorderFactory.createCompoundBorder(
+                    BorderFactory.createLineBorder(COLOR_ERROR, 1, true),
+                    new EmptyBorder(10, 12, 10, 12)
+            ));
+            lblTolak.setAlignmentX(LEFT_ALIGNMENT);
+            summaryCard.add(lblTolak);
         }
 
         // ---- KARTU METODE & UPLOAD BUKTI (KANAN) ----
@@ -432,11 +456,17 @@ public class PembayaranPage extends JFrame {
         actions.setOpaque(false);
         actions.setAlignmentX(LEFT_ALIGNMENT);
 
-        btnSelesai = new RoundedButton("Kembali ke Daftar Paket", CardPaket.COLOR_WHITE, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_BORDER);
+        String labelSelesai = (halamanDaftarPaket instanceof CekBookingPage)
+                ? "Kembali ke Cek Booking"
+                : "Kembali ke Daftar Paket";
+        btnSelesai = new RoundedButton(labelSelesai, CardPaket.COLOR_WHITE, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_BORDER);
         btnSelesai.setPreferredSize(new Dimension(195, 42));
         btnSelesai.addActionListener(e -> kembaliKeDaftarPaket());
 
-        btnKirimBukti = new RoundedButton("Kirim Bukti Pembayaran", CardPaket.COLOR_DUSTY_PINK, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_DUSTY_PINK);
+        String labelKirim = (booking.getStatusPembayaran() == StatusPembayaran.DITOLAK)
+                ? "Kirim Ulang Bukti"
+                : "Kirim Bukti Pembayaran";
+        btnKirimBukti = new RoundedButton(labelKirim, CardPaket.COLOR_DUSTY_PINK, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_DUSTY_PINK);
         btnKirimBukti.setHoverBackground(CardPaket.COLOR_DUSTY_PINK_DARK);
         btnKirimBukti.setHoverForeground(Color.WHITE);
         btnKirimBukti.setPreferredSize(new Dimension(210, 42));
@@ -643,6 +673,8 @@ public class PembayaranPage extends JFrame {
             halamanDaftarPaket.setVisible(true);
             if (halamanDaftarPaket instanceof PaketFotoPage page) {
                 page.loadActivePackages();
+            } else if (halamanDaftarPaket instanceof CekBookingPage cekPage) {
+                cekPage.muatUlangPencarian();
             }
         } else {
             new PaketFotoPage().setVisible(true);
