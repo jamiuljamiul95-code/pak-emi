@@ -25,6 +25,12 @@ public interface PaketFotoInterface {
     /** Mengubah data paket foto yang sudah ada. Mengembalikan {@code true} jika baris terubah. */
     boolean update(PaketFoto paket) throws SQLException;
 
-    /** Menghapus paket foto berdasarkan {@code id_paket}. Mengembalikan {@code true} jika terhapus. */
+    /** Mengubah status aktif/nonaktif paket foto tanpa menghapus data riwayat. */
+    boolean setActive(int idPaket, boolean active) throws SQLException;
+
+    /** Mengecek apakah paket foto sudah pernah digunakan pada tabel {@code booking}. */
+    boolean isDipakaiBooking(int idPaket) throws SQLException;
+
+    /** Menghapus paket foto berdasarkan {@code id_paket}. Ditolak bila sudah digunakan dalam booking. */
     boolean delete(int idPaket) throws SQLException;
 }

@@ -25,6 +25,12 @@ public interface KonsepFotoInterface {
     /** Mengubah data konsep foto yang sudah ada. */
     boolean update(KonsepFoto konsep) throws SQLException;
 
-    /** Menghapus konsep foto berdasarkan {@code id_konsep}. */
+    /** Mengubah status aktif/nonaktif konsep foto tanpa menghapus data riwayat. */
+    boolean setActive(int idKonsep, boolean active) throws SQLException;
+
+    /** Mengecek apakah konsep foto masih/pernah digunakan pada tabel {@code booking}. */
+    boolean isDipakaiBooking(int idKonsep) throws SQLException;
+
+    /** Menghapus konsep foto berdasarkan {@code id_konsep}. Ditolak bila digunakan dalam booking. */
     boolean delete(int idKonsep) throws SQLException;
 }

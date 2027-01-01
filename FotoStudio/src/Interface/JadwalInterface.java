@@ -1,6 +1,7 @@
 package Interface;
 
 import Entity.Jadwal;
+import Entity.Jadwal.StatusSlot;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDate;
@@ -13,6 +14,78 @@ import java.util.Optional;
  * Mencakup pemeriksaan ketersediaan, pencegahan overlap, dan reservasi transaksional.
  */
 public interface JadwalInterface {
+
+    /**
+     * Representasi satu slot jam operasional untuk halaman manajemen jadwal admin,
+     * mencakup slot virtual (belum ada baris di tabel {@code jadwal}) maupun slot tersimpan.
+     */
+    final class JadwalSlotAdminItem {
+        private final Integer idJadwal;
+        private final LocalDate tanggal;
+        private final LocalTime jamMulai;
+        private final LocalTime jamSelesai;
+        private final StatusSlot statusSlot;
+        private final Integer idBooking;
+        private final String kodeBooking;
+        private final String namaPelanggan;
+        private final String statusBooking;
+        private final String keterangan;
+
+        public JadwalSlotAdminItem(Integer idJadwal, LocalDate tanggal, LocalTime jamMulai, LocalTime jamSelesai,
+                                   StatusSlot statusSlot, Integer idBooking, String kodeBooking,
+                                   String namaPelanggan, String statusBooking, String keterangan) {
+            this.idJadwal = idJadwal;
+            this.tanggal = tanggal;
+            this.jamMulai = jamMulai;
+            this.jamSelesai = jamSelesai;
+            this.statusSlot = statusSlot;
+            this.idBooking = idBooking;
+            this.kodeBooking = kodeBooking;
+            this.namaPelanggan = namaPelanggan;
+            this.statusBooking = statusBooking;
+            this.keterangan = keterangan;
+        }
+
+        public Integer getIdJadwal() {
+            return idJadwal;
+        }
+
+        public LocalDate getTanggal() {
+            return tanggal;
+        }
+
+        public LocalTime getJamMulai() {
+            return jamMulai;
+        }
+
+        public LocalTime getJamSelesai() {
+            return jamSelesai;
+        }
+
+        public StatusSlot getStatusSlot() {
+            return statusSlot;
+        }
+
+        public Integer getIdBooking() {
+            return idBooking;
+        }
+
+        public String getKodeBooking() {
+            return kodeBooking;
+        }
+
+        public String getNamaPelanggan() {
+            return namaPelanggan;
+        }
+
+        public String getStatusBooking() {
+            return statusBooking;
+        }
+
+        public String getKeterangan() {
+            return keterangan;
+        }
+    }
 
     /** Menampilkan seluruh slot jadwal diurutkan berdasarkan tanggal dan jam mulai. */
     List<Jadwal> findAll() throws SQLException;
@@ -59,4 +132,10 @@ public interface JadwalInterface {
 
     /** Membuka kembali slot yang berstatus DITUTUP menjadi TERSEDIA (tidak berlaku untuk DIBOOKING). */
     boolean bukaKembaliSlot(int idJadwal) throws SQLException;
+
+    /**
+     * Mengambil seluruh slot jam operasional (default 09:00–17:00, durasi 60 menit) pada tanggal tertentu
+     * yang digabung dengan data tabel {@code jadwal}, {@code booking}, dan {@code pelanggan} untuk admin.
+     */
+    List<JadwalSlotAdminItem> getDaftarJadwalOperasionalAdmin(LocalDate tanggal) throws SQLException;
 }

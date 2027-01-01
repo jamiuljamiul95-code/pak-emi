@@ -109,17 +109,75 @@ public class PaketFotoImple implements PaketFotoInterface {
     }
 
     @Override
+    public boolean setActive(int idPaket, boolean active) throws SQLException {
+        if (idPaket <= 0) {
+            throw new IllegalArgumentException("ID paket foto tidak valid.");
+        }
+        String sql = "UPDATE paket_foto SET is_active = ? WHERE id_paket = ?";
+        try (Connection conn = Koneksi.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setBoolean(1, active);
+            ps.setInt(2, idPaket);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    @Override
+    public boolean isDipakaiBooking(int idPaket) throws SQLException {
+        if (idPaket <= 0) {
+            return false;
+        }
+        String sql = "SELECT COUNT(*) AS jml FROM booking WHERE id_paket = ?";
+        try (Connection conn = Koneksi.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idPaket);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getInt("jml") > 0;
+            }
+        }
+    }
+
+    @Override
     public boolean delete(int idPaket) throws SQLException {
         if (idPaket <= 0) {
             throw new IllegalArgumentException("ID paket tidak valid.");
         }
-        String sql = "DELETE FROM paket_foto WHERE id_paket = ?";
-        try (Connection conn = Koneksi.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setInt(1, idPaket);
-            return ps.executeUpdate() > 0;
-        } catch (SQLIntegrityConstraintViolationException ex) {
-            throw new SQLException("Paket foto tidak dapat dihapus karena masih digunakan oleh data booking.", ex);
+        try (Connection conn = Koneksi.getConnection()) {
+            boolean prev = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                try (PreparedStatement psCek = conn.prepareStatement(
+                        "SELECT COUNT(*) AS jml FROM booking WHERE id_paket = ? FOR UPDATE")) {
+                    psCek.setInt(1, idPaket);
+                    try (ResultSet rs = psCek.executeQuery()) {
+                        if (rs.next() && rs.getInt("jml") > 0) {
+                            throw new IllegalStateException(
+                                    "Paket foto tidak dapat dihapus karena sudah pernah digunakan dalam booking. "
+                                            + "Silakan nonaktifkan paket ini."
+                            );
+                        }
+                    }
+                }
+                int affected;
+                try (PreparedStatement ps = conn.prepareStatement("DELETE FROM paket_foto WHERE id_paket = ?")) {
+                    ps.setInt(1, idPaket);
+                    affected = ps.executeUpdate();
+                }
+                conn.commit();
+                return affected > 0;
+            } catch (RuntimeException | SQLException ex) {
+                Koneksi.rollbackQuietly(conn);
+                if (ex instanceof SQLIntegrityConstraintViolationException) {
+                    throw new IllegalStateException(
+                            "Paket foto tidak dapat dihapus karena sudah pernah digunakan dalam booking. "
+                                    + "Silakan nonaktifkan paket ini.",
+                            ex
+                    );
+                }
+                throw ex;
+            } finally {
+                conn.setAutoCommit(prev);
+            }
         }
     }
 

@@ -164,6 +164,13 @@ public interface BookingInterface {
      */
     boolean batalkanBooking(int idBooking, String alasan) throws SQLException;
 
+    /**
+     * Mengajukan pembatalan booking oleh pelanggan berdasarkan kode booking dan nomor HP.
+     * Mengubah status ke {@code MENUNGGU_PEMBATALAN}, menyimpan alasan, dan tetap mengunci slot jadwal
+     * hingga admin menyetujui atau menolak pengajuan.
+     */
+    Booking ajukanPembatalanPelanggan(String kodeBooking, String noHp, String alasan) throws SQLException;
+
     /** Mengecek apakah rentang jam pada tanggal tertentu tersedia untuk dipesan. */
     boolean cekKetersediaanJadwal(LocalDate tanggal, LocalTime jamMulai, LocalTime jamSelesai) throws SQLException;
 

@@ -55,6 +55,7 @@ public class DashboardImple implements DashboardInterface {
         int totalBooking = 0;
         int menungguKonfirmasi = 0;
         int diterima = 0;
+        int menungguPembatalan = 0;
         int totalPelanggan = 0;
         BigDecimal totalPembayaranMasuk = BigDecimal.ZERO;
         BigDecimal totalRefundSelesai = BigDecimal.ZERO;
@@ -64,7 +65,8 @@ public class DashboardImple implements DashboardInterface {
         String sqlBooking = "SELECT "
                 + "COUNT(*) AS total_booking, "
                 + "COALESCE(SUM(CASE WHEN status_booking = 'MENUNGGU_KONFIRMASI' THEN 1 ELSE 0 END), 0) AS menunggu_konfirmasi, "
-                + "COALESCE(SUM(CASE WHEN status_booking = 'DITERIMA' THEN 1 ELSE 0 END), 0) AS diterima "
+                + "COALESCE(SUM(CASE WHEN status_booking = 'DITERIMA' THEN 1 ELSE 0 END), 0) AS diterima, "
+                + "COALESCE(SUM(CASE WHEN status_booking = 'MENUNGGU_PEMBATALAN' THEN 1 ELSE 0 END), 0) AS menunggu_pembatalan "
                 + "FROM booking";
         String sqlPelanggan = "SELECT COUNT(*) AS total_pelanggan FROM pelanggan";
         // Pendapatan bersih dihitung langsung dari tabel pembayaran (DISETUJUI) dikurangi refund (SELESAI)
@@ -85,6 +87,7 @@ public class DashboardImple implements DashboardInterface {
                     totalBooking = rs.getInt("total_booking");
                     menungguKonfirmasi = rs.getInt("menunggu_konfirmasi");
                     diterima = rs.getInt("diterima");
+                    menungguPembatalan = rs.getInt("menunggu_pembatalan");
                 }
             }
             try (PreparedStatement ps = conn.prepareStatement(sqlPelanggan);
@@ -122,6 +125,7 @@ public class DashboardImple implements DashboardInterface {
                 totalBooking,
                 menungguKonfirmasi,
                 diterima,
+                menungguPembatalan,
                 totalPelanggan,
                 pendapatanBersih,
                 totalPembayaranMasuk,
@@ -514,31 +518,47 @@ public class DashboardImple implements DashboardInterface {
 
     @Override
     public HasilPembatalan tolakBooking(int idBooking, int idAdmin, String alasan) throws SQLException {
-        return tolakBooking(idBooking, idAdmin, alasan, null);
+        return tolakBooking(idBooking, idAdmin, alasan, (BigDecimal) null);
     }
 
     @Override
     public HasilPembatalan tolakBooking(int idBooking, int idAdmin, String alasan, BigDecimal persentaseRefund)
             throws SQLException {
-        return prosesTolakAtauBatalBooking(idBooking, idAdmin, alasan, persentaseRefund, false);
+        return prosesTolakAtauBatalBooking(idBooking, idAdmin, alasan, persentaseRefund, null, false);
     }
 
     @Override
     public HasilPembatalan batalkanBooking(int idBooking, int idAdmin, String alasan, BigDecimal persentaseRefund)
             throws SQLException {
-        return prosesTolakAtauBatalBooking(idBooking, idAdmin, alasan, persentaseRefund, true);
+        return prosesTolakAtauBatalBooking(idBooking, idAdmin, alasan, persentaseRefund, null, true);
     }
 
-    private HasilPembatalan prosesTolakAtauBatalBooking(int idBooking, int idAdmin, String alasan,
-                                                        BigDecimal persentaseRefundInput, boolean isCancel)
+    @Override
+    public HasilPembatalan tolakBooking(int idBooking, int idAdmin, String alasan, PenyebabPembatalan penyebab)
             throws SQLException {
+        if (penyebab == null) {
+            throw new IllegalArgumentException("Penyebab pembatalan wajib dipilih.");
+        }
+        return prosesTolakAtauBatalBooking(idBooking, idAdmin, alasan, null, penyebab, false);
+    }
+
+    @Override
+    public HasilPembatalan batalkanBooking(int idBooking, int idAdmin, String alasan, PenyebabPembatalan penyebab)
+            throws SQLException {
+        if (penyebab == null) {
+            throw new IllegalArgumentException("Penyebab pembatalan wajib dipilih.");
+        }
+        return prosesTolakAtauBatalBooking(idBooking, idAdmin, alasan, null, penyebab, true);
+    }
+
+    @Override
+    public void tolakPengajuanPembatalan(int idBooking, int idAdmin, String catatanAdmin) throws SQLException {
         if (idBooking <= 0 || idAdmin <= 0) {
             throw new IllegalArgumentException("Data booking atau admin tidak valid.");
         }
-        String labelAksi = isCancel ? "pembatalan" : "penolakan";
-        String alasanBersih = alasan != null ? alasan.trim() : "";
-        if (alasanBersih.isEmpty()) {
-            throw new IllegalArgumentException("Alasan " + labelAksi + " booking wajib diisi.");
+        String catatanBersih = catatanAdmin != null ? catatanAdmin.trim() : "";
+        if (catatanBersih.isEmpty()) {
+            throw new IllegalArgumentException("Alasan penolakan pengajuan pembatalan wajib diisi.");
         }
         LocalDateTime sekarang = LocalDateTime.now(Koneksi.APP_ZONE);
 
@@ -546,7 +566,6 @@ public class DashboardImple implements DashboardInterface {
             boolean prev = conn.getAutoCommit();
             conn.setAutoCommit(false);
             try {
-                // 1. Kunci baris booking FOR UPDATE
                 String lockSql = "SELECT kode_booking, status_booking, status_pembayaran "
                         + "FROM booking WHERE id_booking = ? FOR UPDATE";
                 String kodeBooking;
@@ -564,6 +583,91 @@ public class DashboardImple implements DashboardInterface {
                     }
                 }
 
+                if (statusBooking != StatusBooking.MENUNGGU_PEMBATALAN) {
+                    throw new IllegalStateException(
+                            "Booking " + kodeBooking + " tidak sedang dalam status Menunggu Pembatalan (saat ini: "
+                                    + statusBooking.getLabel() + ")."
+                    );
+                }
+
+                // Skema belum memiliki kolom status_sebelum_pembatalan, sehingga status aktif dipulihkan
+                // secara konsisten dari status_pembayaran terkini.
+                StatusBooking statusPulih = (statusPembayaran == StatusPembayaran.DP_TERVERIFIKASI
+                        || statusPembayaran == StatusPembayaran.LUNAS)
+                        ? StatusBooking.DITERIMA
+                        : StatusBooking.MENUNGGU_KONFIRMASI;
+
+                String updSql = "UPDATE booking SET status_booking = ?, alasan_penolakan = ? "
+                        + "WHERE id_booking = ? AND status_booking = 'MENUNGGU_PEMBATALAN'";
+                int affected;
+                try (PreparedStatement ps = conn.prepareStatement(updSql)) {
+                    ps.setString(1, statusPulih.name());
+                    ps.setString(2, "Pengajuan pembatalan ditolak admin: " + catatanBersih);
+                    ps.setInt(3, idBooking);
+                    affected = ps.executeUpdate();
+                }
+                if (affected != 1) {
+                    throw new IllegalStateException("Status booking berubah sebelum diproses. Silakan muat ulang.");
+                }
+
+                insertLogTx(conn, idAdmin, "TOLAK_PENGAJUAN_BATAL", "BOOKING", kodeBooking,
+                        "Admin menolak pengajuan pembatalan booking " + kodeBooking
+                                + ". Status dikembalikan ke " + statusPulih.name()
+                                + " (slot tetap terkunci). Catatan: " + catatanBersih,
+                        sekarang);
+                insertNotifTx(conn, idBooking, "Pengajuan Pembatalan Ditolak",
+                        "Pengajuan pembatalan booking " + kodeBooking + " tidak disetujui admin. Catatan: "
+                                + catatanBersih + " Slot jadwal Anda tetap terkunci.",
+                        "PEMBATALAN", sekarang);
+
+                conn.commit();
+            } catch (RuntimeException | SQLException ex) {
+                Koneksi.rollbackQuietly(conn);
+                throw ex;
+            } finally {
+                conn.setAutoCommit(prev);
+            }
+        }
+    }
+
+    private HasilPembatalan prosesTolakAtauBatalBooking(int idBooking, int idAdmin, String alasan,
+                                                        BigDecimal persentaseRefundInput,
+                                                        PenyebabPembatalan penyebab, boolean isCancel)
+            throws SQLException {
+        if (idBooking <= 0 || idAdmin <= 0) {
+            throw new IllegalArgumentException("Data booking atau admin tidak valid.");
+        }
+        String labelAksi = isCancel ? "pembatalan" : "penolakan";
+        String alasanBersih = alasan != null ? alasan.trim() : "";
+        if (alasanBersih.isEmpty()) {
+            throw new IllegalArgumentException("Alasan " + labelAksi + " booking wajib diisi.");
+        }
+        LocalDateTime sekarang = LocalDateTime.now(Koneksi.APP_ZONE);
+
+        try (Connection conn = Koneksi.getConnection()) {
+            boolean prev = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                // 1. Kunci baris booking FOR UPDATE
+                String lockSql = "SELECT kode_booking, status_booking, status_pembayaran, alasan_pembatalan "
+                        + "FROM booking WHERE id_booking = ? FOR UPDATE";
+                String kodeBooking;
+                StatusBooking statusBooking;
+                StatusPembayaran statusPembayaran;
+                String alasanBatalSebelumnya;
+                try (PreparedStatement ps = conn.prepareStatement(lockSql)) {
+                    ps.setInt(1, idBooking);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new IllegalStateException("Booking tidak ditemukan.");
+                        }
+                        kodeBooking = rs.getString("kode_booking");
+                        statusBooking = StatusBooking.valueOf(rs.getString("status_booking"));
+                        statusPembayaran = StatusPembayaran.valueOf(rs.getString("status_pembayaran"));
+                        alasanBatalSebelumnya = rs.getString("alasan_pembatalan");
+                    }
+                }
+
                 if (statusBooking == StatusBooking.DITOLAK
                         || statusBooking == StatusBooking.DIBATALKAN
                         || statusBooking == StatusBooking.KEDALUWARSA
@@ -573,7 +677,7 @@ public class DashboardImple implements DashboardInterface {
                     );
                 }
 
-                // 2. Hitung total pembayaran yang benar-benar sudah DISETUJUI (terkunci FOR UPDATE)
+                // 2. Hitung total pembayaran unik yang benar-benar sudah DISETUJUI (terkunci FOR UPDATE)
                 BigDecimal totalTerbayar = BigDecimal.ZERO;
                 String sumPaySql = "SELECT COALESCE(SUM(nominal_dibayar), 0) AS total_terbayar "
                         + "FROM pembayaran WHERE id_booking = ? AND status_verifikasi = 'DISETUJUI' FOR UPDATE";
@@ -599,14 +703,23 @@ public class DashboardImple implements DashboardInterface {
                     rejectedPay = ps.executeUpdate();
                 }
 
+                // Pertahankan alasan pengajuan pelanggan bila admin menyetujui MENUNGGU_PEMBATALAN
+                String alasanSimpan = alasanBersih;
+                if (isCancel && statusBooking == StatusBooking.MENUNGGU_PEMBATALAN
+                        && alasanBatalSebelumnya != null && !alasanBatalSebelumnya.isBlank()
+                        && !alasanBersih.contains(alasanBatalSebelumnya.trim())) {
+                    alasanSimpan = alasanBersih + " (Pengajuan pelanggan: " + alasanBatalSebelumnya.trim() + ")";
+                }
+
                 boolean butuhRefund = totalTerbayar.compareTo(BigDecimal.ZERO) > 0;
                 Integer idRefundBaru = null;
                 BigDecimal persentaseDipakai = BigDecimal.ZERO;
                 BigDecimal nominalRefund = BigDecimal.ZERO;
                 String statusRefundHasil = null;
+                String infoPenyebab = penyebab != null ? penyebab.getLabel() : "Penyesuaian admin";
 
                 if (butuhRefund) {
-                    // Cegah duplikasi refund untuk booking yang sama
+                    // Cegah duplikasi refund untuk booking yang sama agar pembayaran tidak pernah dihitung ganda
                     try (PreparedStatement ps = conn.prepareStatement(
                             "SELECT COUNT(*) AS jml FROM refund "
                                     + "WHERE id_booking = ? AND status_refund IN ('MENUNGGU', 'DIPROSES', 'SELESAI') FOR UPDATE")) {
@@ -620,11 +733,16 @@ public class DashboardImple implements DashboardInterface {
                         }
                     }
 
-                    if (persentaseRefundInput != null) {
+                    if (penyebab == PenyebabPembatalan.PIHAK_STUDIO) {
+                        persentaseDipakai = BigDecimal.valueOf(100).setScale(2, RoundingMode.HALF_UP);
+                    } else if (penyebab == PenyebabPembatalan.PERMINTAAN_PELANGGAN) {
+                        persentaseDipakai = RefundImple.loadPersentaseRefundDefault(conn);
+                    } else if (persentaseRefundInput != null) {
                         persentaseDipakai = persentaseRefundInput.setScale(2, RoundingMode.HALF_UP);
                     } else {
                         persentaseDipakai = RefundImple.loadPersentaseRefundDefault(conn);
                     }
+
                     if (persentaseDipakai.compareTo(BigDecimal.ZERO) < 0
                             || persentaseDipakai.compareTo(BigDecimal.valueOf(100)) > 0) {
                         throw new IllegalArgumentException("Persentase refund harus antara 0% sampai 100%.");
@@ -646,8 +764,9 @@ public class DashboardImple implements DashboardInterface {
                         ps.setBigDecimal(2, totalTerbayar);
                         ps.setBigDecimal(3, persentaseDipakai);
                         ps.setBigDecimal(4, nominalRefund);
-                        ps.setString(5, alasanBersih);
-                        ps.setString(6, "Dibuat otomatis saat " + labelAksi + " booking oleh admin.");
+                        ps.setString(5, alasanSimpan);
+                        ps.setString(6, "Penyebab: " + infoPenyebab
+                                + ". Dibuat otomatis saat " + labelAksi + " booking oleh admin.");
                         ps.setInt(7, idAdmin);
                         ps.setTimestamp(8, Timestamp.valueOf(sekarang));
                         ps.executeUpdate();
@@ -681,7 +800,7 @@ public class DashboardImple implements DashboardInterface {
                 int affectedBooking;
                 try (PreparedStatement ps = conn.prepareStatement(updBookingSql)) {
                     ps.setString(1, targetStatusBooking);
-                    ps.setString(2, alasanBersih);
+                    ps.setString(2, alasanSimpan);
                     ps.setInt(3, idBooking);
                     affectedBooking = ps.executeUpdate();
                 }
@@ -697,7 +816,7 @@ public class DashboardImple implements DashboardInterface {
                         ? (butuhRefund ? "BATALKAN_BOOKING_REFUND" : "BATALKAN_BOOKING")
                         : (butuhRefund ? "TOLAK_BOOKING_REFUND" : "TOLAK_BOOKING");
                 String ketLog = "Admin " + (isCancel ? "membatalkan" : "menolak") + " booking " + kodeBooking
-                        + ". Alasan: " + alasanBersih
+                        + " (" + infoPenyebab + "). Alasan: " + alasanSimpan
                         + (butuhRefund
                         ? ". Refund #" + idRefundBaru + " dibuat (DIPROSES) sebesar Rp "
                         + nominalRefund.toPlainString() + " (" + persentaseDipakai.toPlainString() + "% dari Rp "
@@ -707,7 +826,7 @@ public class DashboardImple implements DashboardInterface {
 
                 String judulNotif = isCancel ? "Booking Dibatalkan" : "Booking Ditolak";
                 String pesanNotif = "Booking " + kodeBooking + " " + (isCancel ? "dibatalkan" : "ditolak")
-                        + " oleh admin. Alasan: " + alasanBersih
+                        + " oleh admin (" + infoPenyebab + "). Alasan: " + alasanSimpan
                         + (butuhRefund
                         ? " Pengembalian dana sebesar Rp " + nominalRefund.toPlainString() + " sedang diproses."
                         : "");

@@ -62,7 +62,7 @@ FotoStudio/
 │       ├── Main.java          # Entry point Swing -> cek DB -> expiry -> PaketFotoPage
 │       ├── AdminSession.java  # Pengelola sesi login admin in-memory (tanpa password hash)
 │       ├── PasswordUtil.java  # PBKDF2WithHmacSHA256 hash & verify
-│       ├── halaman/           # PaketFotoPage, BookingPage, PembayaranPage, CekBookingPage, LoginAdmin, DashboardAdmin (programatik, belum ada .form)
+│       ├── halaman/           # PaketFotoPage, BookingPage, PembayaranPage, CekBookingPage, LoginAdmin, DashboardAdmin, PanelManajemenPaket, PanelManajemenKonsep, PanelManajemenJadwal (programatik, belum ada .form)
 │       └── komponen/          # CardPaket.java (Soft Elegant reusable card)
 ├── database/
 │   ├── fotostudio_db.sql      # Schema lengkap + data demonstrasi
@@ -110,3 +110,21 @@ FotoStudio/
 > ```bash
 > java -cp build/classes fotostudio.PasswordUtil "PasswordBaruAnda"
 > ```
+
+## Pembaruan Tahap 9 — Penyebab Refund, Pengajuan Pembatalan, & Manajemen Studio
+1. **Aturan Refund Berdasarkan Penyebab Pembatalan**: Dialog penolakan/pembatalan admin mewajibkan pemilihan penyebab:
+   - `PIHAK_STUDIO` → refund otomatis **100%** dari total pembayaran berstatus `DISETUJUI`.
+   - `PERMINTAAN_PELANGGAN` → refund mengikuti persentase pada tabel `pengaturan` (`persentase_refund`, default 50%).
+   - Nominal refund ditampilkan sebelum konfirmasi, dan duplikasi refund dicegah dengan pemeriksaan baris `refund` aktif (`FOR UPDATE`).
+2. **Pengajuan Pembatalan oleh Pelanggan (`CekBookingPage`)**: Pelanggan dapat melihat status refund, nominal refund, dan alasan pembatalan. Untuk booking berstatus `MENUNGGU_KONFIRMASI` atau `DITERIMA`, tombol **Ajukan Pembatalan** mengubah status menjadi `MENUNGGU_PEMBATALAN` tanpa melepas slot jadwal. Admin dapat menyetujui (membuka dialog penyebab & refund lalu melepas slot) atau menolak (mengembalikan status aktif dan tetap mengunci slot).
+3. **Manajemen Paket Foto (`PanelManajemenPaket`)**: Daftar, tambah, edit, aktif/nonaktif, serta proteksi hapus permanen bagi paket yang sudah pernah dipakai pada tabel `booking`.
+4. **Manajemen Konsep Foto (`PanelManajemenKonsep`)**: Daftar, tambah, edit, aktif/nonaktif, upload gambar aman ke `uploads/konsep/` (JPG/JPEG/PNG maks. 5 MB dengan validasi *magic bytes* dan nama UUID), serta proteksi hapus bagi konsep yang digunakan booking.
+5. **Manajemen Jadwal Studio (`PanelManajemenJadwal`)**: Menampilkan seluruh slot operasional per jam (`09:00–17:00` WITA) per tanggal, mendukung penutupan slot tersedia dengan alasan wajib (`jadwal.keterangan`), pembukaan kembali slot tertutup, serta melindungi slot berstatus `DIBOOKING`.
+
+### Catatan Keterbatasan Skema Database
+- Tabel `pengaturan` belum memiliki `batas_bayar_ulang_jam` (menggunakan ulang `batas_bayar_jam`).
+- Kolom `pembayaran.bukti_path` bersifat `NOT NULL` (pelunasan langsung admin menyimpan penanda `"DICATAT_ADMIN"`).
+- Enum `pembayaran.metode_pembayaran` hanya memiliki `TRANSFER_BANK` dan `QRIS_SIMULASI` (belum ada `'TUNAI'`).
+- Tabel `refund` belum memiliki `metode_refund` / `bukti_refund_path` (metode disimpan pada `transaksi.metode`).
+- Tabel `booking` belum memiliki kolom `status_sebelum_pembatalan`; saat admin menolak pengajuan pembatalan pelanggan (`MENUNGGU_PEMBATALAN`), status aktif dipulihkan secara konsisten dari `status_pembayaran` (`DP_TERVERIFIKASI`/`LUNAS` → `DITERIMA`, selain itu → `MENUNGGU_KONFIRMASI`).
+

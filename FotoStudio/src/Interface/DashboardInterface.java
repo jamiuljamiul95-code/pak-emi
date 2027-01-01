@@ -12,11 +12,33 @@ import java.util.List;
  */
 public interface DashboardInterface {
 
-    /** Ringkasan 6 statistik utama dashboard langsung dari database. */
+    /** Penyebab pembatalan atau penolakan booking yang menentukan aturan refund. */
+    enum PenyebabPembatalan {
+        PIHAK_STUDIO("Pembatalan dari pihak studio (Refund 100%)"),
+        PERMINTAAN_PELANGGAN("Pembatalan atas permintaan pelanggan (Sesuai pengaturan)");
+
+        private final String label;
+
+        PenyebabPembatalan(String label) {
+            this.label = label;
+        }
+
+        public String getLabel() {
+            return label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    /** Ringkasan statistik utama dashboard langsung dari database. */
     final class StatistikDashboard {
         private final int totalBooking;
         private final int bookingMenungguKonfirmasi;
         private final int bookingDiterima;
+        private final int bookingMenungguPembatalan;
         private final int totalPelanggan;
         private final BigDecimal totalPendapatan;
         private final BigDecimal totalPembayaranMasuk;
@@ -27,7 +49,7 @@ public interface DashboardInterface {
         public StatistikDashboard(int totalBooking, int bookingMenungguKonfirmasi, int bookingDiterima,
                                   int totalPelanggan, BigDecimal totalPendapatan,
                                   int pembayaranMenungguVerifikasi) {
-            this(totalBooking, bookingMenungguKonfirmasi, bookingDiterima, totalPelanggan,
+            this(totalBooking, bookingMenungguKonfirmasi, bookingDiterima, 0, totalPelanggan,
                     totalPendapatan, totalPendapatan, BigDecimal.ZERO,
                     pembayaranMenungguVerifikasi, 0);
         }
@@ -36,9 +58,19 @@ public interface DashboardInterface {
                                   int totalPelanggan, BigDecimal totalPendapatan,
                                   BigDecimal totalPembayaranMasuk, BigDecimal totalRefundSelesai,
                                   int pembayaranMenungguVerifikasi, int refundDiproses) {
+            this(totalBooking, bookingMenungguKonfirmasi, bookingDiterima, 0, totalPelanggan,
+                    totalPendapatan, totalPembayaranMasuk, totalRefundSelesai,
+                    pembayaranMenungguVerifikasi, refundDiproses);
+        }
+
+        public StatistikDashboard(int totalBooking, int bookingMenungguKonfirmasi, int bookingDiterima,
+                                  int bookingMenungguPembatalan, int totalPelanggan, BigDecimal totalPendapatan,
+                                  BigDecimal totalPembayaranMasuk, BigDecimal totalRefundSelesai,
+                                  int pembayaranMenungguVerifikasi, int refundDiproses) {
             this.totalBooking = totalBooking;
             this.bookingMenungguKonfirmasi = bookingMenungguKonfirmasi;
             this.bookingDiterima = bookingDiterima;
+            this.bookingMenungguPembatalan = bookingMenungguPembatalan;
             this.totalPelanggan = totalPelanggan;
             this.totalPendapatan = totalPendapatan != null ? totalPendapatan : BigDecimal.ZERO;
             this.totalPembayaranMasuk = totalPembayaranMasuk != null ? totalPembayaranMasuk : BigDecimal.ZERO;
@@ -57,6 +89,10 @@ public interface DashboardInterface {
 
         public int getBookingDiterima() {
             return bookingDiterima;
+        }
+
+        public int getBookingMenungguPembatalan() {
+            return bookingMenungguPembatalan;
         }
 
         public int getTotalPelanggan() {
@@ -314,6 +350,29 @@ public interface DashboardInterface {
      */
     HasilPembatalan batalkanBooking(int idBooking, int idAdmin, String alasan, BigDecimal persentaseRefund)
             throws SQLException;
+
+    /**
+     * Menolak booking berdasarkan penyebab pembatalan wajib:
+     * {@code PIHAK_STUDIO} -> refund otomatis 100%,
+     * {@code PERMINTAAN_PELANGGAN} -> persentase dari tabel {@code pengaturan}.
+     */
+    HasilPembatalan tolakBooking(int idBooking, int idAdmin, String alasan, PenyebabPembatalan penyebab)
+            throws SQLException;
+
+    /**
+     * Membatalkan booking (termasuk persetujuan pengajuan batal pelanggan) berdasarkan penyebab wajib:
+     * {@code PIHAK_STUDIO} -> refund otomatis 100%,
+     * {@code PERMINTAAN_PELANGGAN} -> persentase dari tabel {@code pengaturan}.
+     */
+    HasilPembatalan batalkanBooking(int idBooking, int idAdmin, String alasan, PenyebabPembatalan penyebab)
+            throws SQLException;
+
+    /**
+     * Menolak pengajuan pembatalan pelanggan yang berstatus {@code MENUNGGU_PEMBATALAN}.
+     * Mengembalikan status booking ke status aktif sebelumnya berdasarkan {@code status_pembayaran}
+     * ({@code DITERIMA} bila DP/LUNAS, selain itu {@code MENUNGGU_KONFIRMASI}) dan tetap mengunci slot.
+     */
+    void tolakPengajuanPembatalan(int idBooking, int idAdmin, String catatanAdmin) throws SQLException;
 
     /**
      * Menandai booking sebagai {@code SELESAI} secara transaksional.

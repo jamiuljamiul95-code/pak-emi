@@ -386,6 +386,128 @@ public class BookingImple implements BookingInterface {
     }
 
     @Override
+    public Booking ajukanPembatalanPelanggan(String kodeBooking, String noHp, String alasan) throws SQLException {
+        if (kodeBooking == null || kodeBooking.isBlank()) {
+            throw new IllegalArgumentException("Kode booking wajib diisi.");
+        }
+        String normalizedPhone = PelangganImple.normalizeNoHp(noHp);
+        if (normalizedPhone == null) {
+            throw new IllegalArgumentException("Nomor HP tidak valid.");
+        }
+        String alasanBersih = alasan != null ? alasan.trim() : "";
+        if (alasanBersih.isEmpty()) {
+            throw new IllegalArgumentException("Alasan pengajuan pembatalan wajib diisi.");
+        }
+
+        String kodeNormalized = kodeBooking.trim().toUpperCase();
+        LocalDateTime sekarang = LocalDateTime.now(Koneksi.APP_ZONE);
+
+        try (Connection conn = Koneksi.getConnection()) {
+            boolean prev = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                String lockSql = "SELECT b.id_booking, b.kode_booking, b.status_booking "
+                        + "FROM booking b "
+                        + "JOIN pelanggan p ON p.id_pelanggan = b.id_pelanggan "
+                        + "WHERE b.kode_booking = ? AND p.no_hp = ? FOR UPDATE";
+                int idBooking;
+                String kodeDb;
+                StatusBooking statusSaatIni;
+                try (PreparedStatement ps = conn.prepareStatement(lockSql)) {
+                    ps.setString(1, kodeNormalized);
+                    ps.setString(2, normalizedPhone);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new IllegalStateException(
+                                    "Booking tidak ditemukan atau nomor HP tidak sesuai dengan data booking."
+                            );
+                        }
+                        idBooking = rs.getInt("id_booking");
+                        kodeDb = rs.getString("kode_booking");
+                        statusSaatIni = StatusBooking.valueOf(rs.getString("status_booking"));
+                    }
+                }
+
+                if (statusSaatIni == StatusBooking.MENUNGGU_PEMBATALAN) {
+                    throw new IllegalStateException(
+                            "Pengajuan pembatalan untuk booking " + kodeDb
+                                    + " sudah dikirim dan sedang menunggu keputusan admin."
+                    );
+                }
+                if (statusSaatIni == StatusBooking.SELESAI
+                        || statusSaatIni == StatusBooking.KEDALUWARSA
+                        || statusSaatIni == StatusBooking.DIBATALKAN
+                        || statusSaatIni == StatusBooking.DITOLAK) {
+                    throw new IllegalStateException(
+                            "Booking berstatus " + statusSaatIni.getLabel()
+                                    + " tidak dapat diajukan pembatalannya."
+                    );
+                }
+                if (statusSaatIni != StatusBooking.MENUNGGU_KONFIRMASI && statusSaatIni != StatusBooking.DITERIMA) {
+                    throw new IllegalStateException(
+                            "Status booking saat ini (" + statusSaatIni.getLabel()
+                                    + ") tidak mengizinkan pengajuan pembatalan."
+                    );
+                }
+
+                // Slot jadwal tetap terkunci hingga admin menyetujui atau menolak pengajuan pembatalan
+                String updSql = "UPDATE booking SET status_booking = 'MENUNGGU_PEMBATALAN', alasan_pembatalan = ? "
+                        + "WHERE id_booking = ? AND status_booking IN ('MENUNGGU_KONFIRMASI', 'DITERIMA')";
+                int affected;
+                try (PreparedStatement ps = conn.prepareStatement(updSql)) {
+                    ps.setString(1, alasanBersih);
+                    ps.setInt(2, idBooking);
+                    affected = ps.executeUpdate();
+                }
+                if (affected != 1) {
+                    throw new IllegalStateException(
+                            "Status booking berubah saat pengajuan diproses. Silakan muat ulang."
+                    );
+                }
+
+                String notifSql = "INSERT INTO notifikasi "
+                        + "(tipe_penerima, id_booking, judul, pesan, kategori, is_read, created_at) "
+                        + "VALUES ('ADMIN', ?, ?, ?, 'PEMBATALAN', 0, ?)";
+                try (PreparedStatement ps = conn.prepareStatement(notifSql)) {
+                    ps.setInt(1, idBooking);
+                    ps.setString(2, "Pengajuan Pembatalan: " + kodeDb);
+                    ps.setString(3, "Pelanggan mengajukan pembatalan untuk booking " + kodeDb
+                            + ". Alasan: " + alasanBersih + " (Slot tetap terkunci menunggu keputusan admin).");
+                    ps.setTimestamp(4, Timestamp.valueOf(sekarang));
+                    ps.executeUpdate();
+                }
+
+                String logSql = "INSERT INTO activity_log (id_admin, aksi, modul, target_kode, keterangan, created_at) "
+                        + "VALUES (NULL, 'AJUKAN_PEMBATALAN', 'BOOKING', ?, ?, ?)";
+                try (PreparedStatement ps = conn.prepareStatement(logSql)) {
+                    ps.setString(1, kodeDb);
+                    ps.setString(2, "Pelanggan mengajukan pembatalan booking " + kodeDb + ". Alasan: " + alasanBersih);
+                    ps.setTimestamp(3, Timestamp.valueOf(sekarang));
+                    ps.executeUpdate();
+                }
+
+                Booking refreshed = null;
+                try (PreparedStatement ps = conn.prepareStatement(SELECT_JOIN_BASE + " WHERE b.id_booking = ?")) {
+                    ps.setInt(1, idBooking);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (rs.next()) {
+                            refreshed = mapBookingRow(rs);
+                        }
+                    }
+                }
+
+                conn.commit();
+                return refreshed;
+            } catch (RuntimeException | SQLException ex) {
+                Koneksi.rollbackQuietly(conn);
+                throw ex;
+            } finally {
+                conn.setAutoCommit(prev);
+            }
+        }
+    }
+
+    @Override
     public List<Booking> findAll() throws SQLException {
         String sql = SELECT_JOIN_BASE + " ORDER BY b.created_at DESC, b.id_booking DESC";
         List<Booking> list = new ArrayList<>();

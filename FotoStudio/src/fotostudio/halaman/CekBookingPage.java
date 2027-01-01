@@ -4,11 +4,15 @@ import Entity.Booking;
 import Entity.Booking.StatusBooking;
 import Entity.Booking.StatusPembayaran;
 import Entity.Pembayaran;
+import Entity.Refund;
 import Imple.BookingImple;
 import Imple.PelangganImple;
 import Imple.PembayaranImple;
+import Imple.RefundImple;
 import Interface.BookingInterface;
 import Interface.PembayaranInterface;
+import Interface.RefundInterface;
+import Interface.RefundInterface.RefundItem;
 import Koneksi.Koneksi;
 import fotostudio.komponen.CardPaket;
 import fotostudio.komponen.CardPaket.RoundedButton;
@@ -30,14 +34,19 @@ import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
 import javax.swing.SwingWorker;
@@ -71,6 +80,7 @@ public class CekBookingPage extends JFrame {
     private final JFrame halamanSebelumnya;
     private final BookingInterface bookingDao;
     private final PembayaranInterface pembayaranDao;
+    private final RefundInterface refundDao;
 
     private final JTextField txtKodeBooking;
     private final JTextField txtNoHp;
@@ -82,17 +92,23 @@ public class CekBookingPage extends JFrame {
     private String lastNoHp = "";
 
     public CekBookingPage() {
-        this(null, new BookingImple(), new PembayaranImple());
+        this(null, new BookingImple(), new PembayaranImple(), new RefundImple());
     }
 
     public CekBookingPage(JFrame halamanSebelumnya) {
-        this(halamanSebelumnya, new BookingImple(), new PembayaranImple());
+        this(halamanSebelumnya, new BookingImple(), new PembayaranImple(), new RefundImple());
     }
 
     public CekBookingPage(JFrame halamanSebelumnya, BookingInterface bookingDao, PembayaranInterface pembayaranDao) {
+        this(halamanSebelumnya, bookingDao, pembayaranDao, new RefundImple());
+    }
+
+    public CekBookingPage(JFrame halamanSebelumnya, BookingInterface bookingDao,
+                          PembayaranInterface pembayaranDao, RefundInterface refundDao) {
         this.halamanSebelumnya = halamanSebelumnya;
         this.bookingDao = bookingDao != null ? bookingDao : new BookingImple();
         this.pembayaranDao = pembayaranDao != null ? pembayaranDao : new PembayaranImple();
+        this.refundDao = refundDao != null ? refundDao : new RefundImple();
 
         setTitle("FotoStudio — Cek Status Booking");
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
@@ -292,15 +308,16 @@ public class CekBookingPage extends JFrame {
         SwingWorker<SearchResult, Void> worker = new SwingWorker<>() {
             @Override
             protected SearchResult doInBackground() throws SQLException {
-                // Pastikan booking BELUM_DIBAYAR yang melewati batas waktu segera ditandai kedaluwarsa
+                // Pastikan booking BELUM_DIBAYAR / DITOLAK yang melewati batas waktu segera ditandai kedaluwarsa
                 bookingDao.prosesBookingKedaluwarsa();
                 Optional<Booking> opt = bookingDao.findByKodeBookingAndNoHp(kodeBooking, normalizedHp);
                 if (opt.isEmpty()) {
-                    return new SearchResult(null, null);
+                    return new SearchResult(null, null, Collections.emptyList());
                 }
                 Booking booking = opt.get();
                 Pembayaran latest = pembayaranDao.findLatestByBooking(booking.getIdBooking()).orElse(null);
-                return new SearchResult(booking, latest);
+                List<RefundItem> refunds = refundDao.findByBooking(booking.getIdBooking());
+                return new SearchResult(booking, latest, refunds);
             }
 
             @Override
@@ -316,7 +333,7 @@ public class CekBookingPage extends JFrame {
                     } else {
                         lblPesan.setForeground(COLOR_SUCCESS);
                         lblPesan.setText("Data booking ditemukan.");
-                        renderBookingResult(res.booking, res.latestPembayaran);
+                        renderBookingResult(res.booking, res.latestPembayaran, res.refunds);
                     }
                 } catch (Exception ex) {
                     lblPesan.setForeground(COLOR_ERROR);
@@ -348,18 +365,20 @@ public class CekBookingPage extends JFrame {
         resultContainer.repaint();
     }
 
-    private void renderBookingResult(Booking booking, Pembayaran latestPembayaran) {
+    private void renderBookingResult(Booking booking, Pembayaran latestPembayaran, List<RefundItem> refunds) {
         resultContainer.removeAll();
 
         RoundedCardPanel card = new RoundedCardPanel();
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
         card.setBorder(new EmptyBorder(24, 26, 24, 26));
 
+        Refund latestRefund = (refunds != null && !refunds.isEmpty()) ? refunds.get(0).getRefund() : null;
+
         // Baris atas: Kode booking + badge status
         JPanel topRow = new JPanel(new BorderLayout(12, 0));
         topRow.setOpaque(false);
         topRow.setAlignmentX(LEFT_ALIGNMENT);
-        topRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 52));
+        topRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 58));
 
         JPanel codeBox = new JPanel();
         codeBox.setOpaque(false);
@@ -388,6 +407,13 @@ public class CekBookingPage extends JFrame {
                 getPaymentBadgeBg(booking.getStatusPembayaran()),
                 getPaymentBadgeFg(booking.getStatusPembayaran())
         ));
+        if (latestRefund != null && latestRefund.getStatusRefund() != null) {
+            statusBadges.add(createStatusBadge(
+                    "Refund: " + latestRefund.getStatusRefund().getLabel(),
+                    getRefundBadgeBg(latestRefund.getStatusRefund()),
+                    getRefundBadgeFg(latestRefund.getStatusRefund())
+            ));
+        }
 
         topRow.add(codeBox, BorderLayout.WEST);
         topRow.add(statusBadges, BorderLayout.EAST);
@@ -409,46 +435,93 @@ public class CekBookingPage extends JFrame {
 
         BigDecimal total = booking.getTotalHarga() != null ? booking.getTotalHarga() : BigDecimal.ZERO;
         BigDecimal dp = booking.getNominalDpWajib() != null ? booking.getNominalDpWajib() : BigDecimal.ZERO;
-        BigDecimal sisa = booking.getStatusPembayaran() == StatusPembayaran.LUNAS
+        BigDecimal sisa = (booking.getStatusPembayaran() == StatusPembayaran.LUNAS
+                || booking.getStatusPembayaran() == StatusPembayaran.REFUND_DIPROSES
+                || booking.getStatusPembayaran() == StatusPembayaran.REFUND_SELESAI)
                 ? BigDecimal.ZERO
                 : total.subtract(dp).max(BigDecimal.ZERO);
 
-        addDetailPair(detailGrid, 0, "Nama Pelanggan", booking.getNamaPelanggan(), "Jumlah Orang", booking.getJumlahOrang() + " orang");
-        addDetailPair(detailGrid, 1, "Paket Foto", booking.getNamaPaket(), "Konsep Foto",
-                booking.getNamaKonsep() != null ? booking.getNamaKonsep() : "-");
-        addDetailPair(detailGrid, 2, "Tanggal Sesi", tanggalText, "Jam Sesi", jamText);
-        addDetailPair(detailGrid, 3, "Total Harga", CardPaket.formatRupiah(total), "Nominal DP Wajib", CardPaket.formatRupiah(dp));
-        addDetailPair(detailGrid, 4, "Sisa Pembayaran", CardPaket.formatRupiah(sisa), "Batas Waktu Bayar",
+        int gridRow = 0;
+        addDetailPair(detailGrid, gridRow++, "Nama Pelanggan", booking.getNamaPelanggan(),
+                "Jumlah Orang", booking.getJumlahOrang() + " orang");
+        addDetailPair(detailGrid, gridRow++, "Paket Foto", booking.getNamaPaket(),
+                "Konsep Foto", booking.getNamaKonsep() != null ? booking.getNamaKonsep() : "-");
+        addDetailPair(detailGrid, gridRow++, "Tanggal Sesi", tanggalText, "Jam Sesi", jamText);
+        addDetailPair(detailGrid, gridRow++, "Total Harga", CardPaket.formatRupiah(total),
+                "Nominal DP Wajib", CardPaket.formatRupiah(dp));
+        addDetailPair(detailGrid, gridRow++, "Sisa Pembayaran", CardPaket.formatRupiah(sisa),
+                "Batas Waktu Bayar",
                 booking.getBatasWaktuBayar() != null ? booking.getBatasWaktuBayar().format(FORMAT_DATETIME) : "-");
 
+        // Tampilkan informasi refund jika booking memiliki data refund
+        if (latestRefund != null) {
+            String statusRefundText = latestRefund.getStatusRefund() != null
+                    ? latestRefund.getStatusRefund().getLabel() : "-";
+            String nominalRefundText = CardPaket.formatRupiah(latestRefund.getNominalRefund())
+                    + (latestRefund.getPersentaseRefund() != null
+                    ? " (" + latestRefund.getPersentaseRefund().stripTrailingZeros().toPlainString() + "%)"
+                    : "");
+            addDetailPair(detailGrid, gridRow++, "Status Refund", statusRefundText,
+                    "Nominal Refund", nominalRefundText);
+        }
+
         card.add(detailGrid);
+
+        // Tampilkan alasan pembatalan secara jelas bila tersedia
+        if (booking.getAlasanPembatalan() != null && !booking.getAlasanPembatalan().isBlank()) {
+            card.add(Box.createVerticalStrut(6));
+            card.add(createNoticeBanner(
+                    "Alasan Pembatalan: " + booking.getAlasanPembatalan().trim(),
+                    COLOR_WARN_BG, COLOR_WARN_TEXT
+            ));
+        }
+
         card.add(Box.createVerticalStrut(16));
         card.add(createDivider());
         card.add(Box.createVerticalStrut(16));
 
-        // Panel info & tombol aksi pembayaran sesuai status
+        // Panel info & tombol aksi pembayaran / pengajuan pembatalan sesuai status
         StatusBooking sb = booking.getStatusBooking();
         StatusPembayaran sp = booking.getStatusPembayaran();
         boolean bookingNonAktif = sb == StatusBooking.KEDALUWARSA
                 || sb == StatusBooking.DIBATALKAN
                 || sb == StatusBooking.DITOLAK
                 || sb == StatusBooking.SELESAI;
+        boolean bisaAjukanBatal = sb == StatusBooking.MENUNGGU_KONFIRMASI || sb == StatusBooking.DITERIMA;
         boolean melewatiBatasWaktu = booking.getBatasWaktuBayar() != null
                 && !LocalDateTime.now(Koneksi.APP_ZONE).isBefore(booking.getBatasWaktuBayar());
 
+        String primaryLabel = null;
+        Runnable primaryAction = null;
+
         if (bookingNonAktif) {
-            String alasan = booking.getAlasanPenolakan() != null && !booking.getAlasanPenolakan().isBlank()
-                    ? " Alasan: " + booking.getAlasanPenolakan()
-                    : (booking.getAlasanPembatalan() != null && !booking.getAlasanPembatalan().isBlank()
-                    ? " Alasan: " + booking.getAlasanPembatalan() : "");
+            String alasanTolak = (booking.getAlasanPenolakan() != null && !booking.getAlasanPenolakan().isBlank()
+                    && sb == StatusBooking.DITOLAK)
+                    ? " Alasan: " + booking.getAlasanPenolakan() : "";
             String pesanNonAktif = switch (sb) {
                 case KEDALUWARSA -> "Booking ini telah kedaluwarsa karena melewati batas waktu pembayaran DP. Pembayaran tidak dapat dilanjutkan; silakan buat booking baru bila masih memerlukan jadwal.";
-                case DIBATALKAN -> "Booking ini telah dibatalkan. Pembayaran tidak dapat dilanjutkan." + alasan;
-                case DITOLAK -> "Booking ini telah ditolak oleh admin. Pembayaran tidak dapat dilanjutkan." + alasan;
+                case DIBATALKAN -> "Booking ini telah dibatalkan. Pembayaran tidak dapat dilanjutkan."
+                        + (latestRefund != null
+                        ? " Status pengembalian dana: " + latestRefund.getStatusRefund().getLabel()
+                        + " (" + CardPaket.formatRupiah(latestRefund.getNominalRefund()) + ")."
+                        : "");
+                case DITOLAK -> "Booking ini telah ditolak oleh admin. Pembayaran tidak dapat dilanjutkan." + alasanTolak
+                        + (latestRefund != null
+                        ? " Status pengembalian dana: " + latestRefund.getStatusRefund().getLabel()
+                        + " (" + CardPaket.formatRupiah(latestRefund.getNominalRefund()) + ")."
+                        : "");
                 case SELESAI -> "Sesi pemotretan untuk booking ini telah selesai. Terima kasih telah menggunakan jasa FotoStudio.";
                 default -> "Booking ini tidak dapat dilanjutkan ke pembayaran.";
             };
-            card.add(createNoticeBanner(pesanNonAktif, COLOR_ERROR_BG, COLOR_ERROR));
+            card.add(createNoticeBanner(pesanNonAktif,
+                    sb == StatusBooking.SELESAI ? COLOR_SUCCESS_BG : COLOR_ERROR_BG,
+                    sb == StatusBooking.SELESAI ? COLOR_SUCCESS : COLOR_ERROR));
+        } else if (sb == StatusBooking.MENUNGGU_PEMBATALAN) {
+            card.add(createNoticeBanner(
+                    "Pengajuan pembatalan Anda telah diterima dan sedang menunggu keputusan admin. "
+                            + "Selama proses peninjauan, slot jadwal tetap terkunci dan pengajuan ganda tidak diperlukan.",
+                    COLOR_WARN_BG, COLOR_WARN_TEXT
+            ));
         } else if (sp == StatusPembayaran.BELUM_DIBAYAR) {
             if (melewatiBatasWaktu) {
                 card.add(createNoticeBanner(
@@ -461,8 +534,8 @@ public class CekBookingPage extends JFrame {
                                 + ". Silakan lanjutkan pembayaran sebelum batas waktu berakhir.",
                         COLOR_WARN_BG, COLOR_WARN_TEXT
                 ));
-                card.add(Box.createVerticalStrut(14));
-                card.add(createActionRow("Lanjutkan Pembayaran", () -> bukaPembayaran(booking)));
+                primaryLabel = "Lanjutkan Pembayaran";
+                primaryAction = () -> bukaPembayaran(booking);
             }
         } else if (sp == StatusPembayaran.DITOLAK) {
             String alasan = (latestPembayaran != null && latestPembayaran.getAlasanPenolakan() != null
@@ -475,9 +548,9 @@ public class CekBookingPage extends JFrame {
                     COLOR_ERROR_BG, COLOR_ERROR
             ));
             if (!melewatiBatasWaktu) {
-                card.add(Box.createVerticalStrut(14));
                 booking.setAlasanPenolakan(alasan);
-                card.add(createActionRow("Upload Ulang Bukti", () -> bukaPembayaran(booking)));
+                primaryLabel = "Upload Ulang Bukti";
+                primaryAction = () -> bukaPembayaran(booking);
             } else {
                 card.add(Box.createVerticalStrut(10));
                 card.add(createNoticeBanner(
@@ -508,9 +581,143 @@ public class CekBookingPage extends JFrame {
             ));
         }
 
+        if (primaryLabel != null || bisaAjukanBatal) {
+            card.add(Box.createVerticalStrut(14));
+            card.add(createActionButtonsRow(
+                    bisaAjukanBatal ? "Ajukan Pembatalan" : null,
+                    bisaAjukanBatal ? () -> bukaDialogAjukanPembatalan(booking) : null,
+                    primaryLabel,
+                    primaryAction
+            ));
+        }
+
         resultContainer.add(card, BorderLayout.CENTER);
         resultContainer.revalidate();
         resultContainer.repaint();
+    }
+
+    private void bukaDialogAjukanPembatalan(Booking booking) {
+        JDialog dialog = new JDialog(this, "Ajukan Pembatalan Booking", true);
+        dialog.setSize(490, 340);
+        dialog.setLocationRelativeTo(this);
+        dialog.setResizable(false);
+
+        JPanel root = new JPanel(new BorderLayout(0, 14));
+        root.setBackground(CardPaket.COLOR_CREAM);
+        root.setBorder(new EmptyBorder(22, 24, 20, 24));
+
+        JPanel header = new JPanel();
+        header.setOpaque(false);
+        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
+
+        JLabel title = new JLabel("Ajukan Pembatalan " + booking.getKodeBooking());
+        title.setFont(new Font("Serif", Font.BOLD, 21));
+        title.setForeground(CardPaket.COLOR_DARK_TEXT);
+
+        JLabel desc = new JLabel(
+                "<html><div style='width:420px;'>Pengajuan akan ditinjau oleh admin. "
+                        + "Selama menunggu keputusan, slot jadwal Anda tetap terkunci. "
+                        + "Jika disetujui, perhitungan refund mengikuti kebijakan studio.</div></html>"
+        );
+        desc.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        desc.setForeground(CardPaket.COLOR_MUTED_TEXT);
+
+        header.add(title);
+        header.add(Box.createVerticalStrut(4));
+        header.add(desc);
+        root.add(header, BorderLayout.NORTH);
+
+        JPanel form = new JPanel(new BorderLayout(0, 6));
+        form.setOpaque(false);
+        JLabel lblAlasan = new JLabel("Alasan Pembatalan *");
+        lblAlasan.setFont(new Font("SansSerif", Font.BOLD, 13));
+        lblAlasan.setForeground(CardPaket.COLOR_DARK_TEXT);
+
+        JTextArea txtAlasan = new JTextArea(4, 30);
+        txtAlasan.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        txtAlasan.setLineWrap(true);
+        txtAlasan.setWrapStyleWord(true);
+        txtAlasan.setBorder(new EmptyBorder(8, 10, 8, 10));
+
+        JScrollPane scroll = new JScrollPane(txtAlasan);
+        scroll.setBorder(BorderFactory.createLineBorder(CardPaket.COLOR_BORDER, 1, true));
+
+        JLabel lblErr = new JLabel(" ");
+        lblErr.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        lblErr.setForeground(COLOR_ERROR);
+
+        form.add(lblAlasan, BorderLayout.NORTH);
+        form.add(scroll, BorderLayout.CENTER);
+        form.add(lblErr, BorderLayout.SOUTH);
+        root.add(form, BorderLayout.CENTER);
+
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        buttons.setOpaque(false);
+
+        RoundedButton btnTutup = new RoundedButton("Batal", CardPaket.COLOR_WHITE, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_BORDER);
+        btnTutup.setPreferredSize(new Dimension(110, 38));
+        btnTutup.addActionListener(e -> dialog.dispose());
+
+        RoundedButton btnKirim = new RoundedButton("Kirim Pengajuan", CardPaket.COLOR_DUSTY_PINK, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_DUSTY_PINK);
+        btnKirim.setHoverBackground(CardPaket.COLOR_DUSTY_PINK_DARK);
+        btnKirim.setHoverForeground(Color.WHITE);
+        btnKirim.setPreferredSize(new Dimension(160, 38));
+        btnKirim.addActionListener(e -> {
+            String alasan = txtAlasan.getText() != null ? txtAlasan.getText().trim() : "";
+            if (alasan.isEmpty()) {
+                lblErr.setText("Alasan pengajuan pembatalan wajib diisi.");
+                txtAlasan.requestFocusInWindow();
+                return;
+            }
+            btnKirim.setEnabled(false);
+            btnTutup.setEnabled(false);
+            btnKirim.setText("Mengirim...");
+            lblErr.setForeground(CardPaket.COLOR_MUTED_TEXT);
+            lblErr.setText("Menyimpan pengajuan pembatalan...");
+
+            SwingWorker<Booking, Void> worker = new SwingWorker<>() {
+                @Override
+                protected Booking doInBackground() throws SQLException {
+                    return bookingDao.ajukanPembatalanPelanggan(lastKode, lastNoHp, alasan);
+                }
+
+                @Override
+                protected void done() {
+                    try {
+                        get();
+                        dialog.dispose();
+                        JOptionPane.showMessageDialog(
+                                CekBookingPage.this,
+                                "Pengajuan pembatalan untuk booking " + booking.getKodeBooking()
+                                        + " berhasil dikirim dan sedang menunggu keputusan admin.\n"
+                                        + "Slot jadwal Anda tetap terkunci selama proses peninjauan.",
+                                "Pengajuan Terkirim",
+                                JOptionPane.INFORMATION_MESSAGE
+                        );
+                        muatUlangPencarian();
+                    } catch (Exception ex) {
+                        btnKirim.setEnabled(true);
+                        btnTutup.setEnabled(true);
+                        btnKirim.setText("Kirim Pengajuan");
+                        lblErr.setForeground(COLOR_ERROR);
+                        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                        if (cause instanceof IllegalArgumentException || cause instanceof IllegalStateException) {
+                            lblErr.setText(cause.getMessage());
+                        } else {
+                            lblErr.setText("Gagal mengirim pengajuan pembatalan. Silakan coba lagi.");
+                        }
+                    }
+                }
+            };
+            worker.execute();
+        });
+
+        buttons.add(btnTutup);
+        buttons.add(btnKirim);
+        root.add(buttons, BorderLayout.SOUTH);
+
+        dialog.setContentPane(root);
+        dialog.setVisible(true);
     }
 
     private void bukaPembayaran(Booking booking) {
@@ -531,21 +738,37 @@ public class CekBookingPage extends JFrame {
         dispose();
     }
 
-    private JPanel createActionRow(String label, Runnable action) {
-        JPanel row = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+    private JPanel createActionButtonsRow(String secondaryLabel, Runnable secondaryAction,
+                                          String primaryLabel, Runnable primaryAction) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
         row.setOpaque(false);
         row.setAlignmentX(LEFT_ALIGNMENT);
-        RoundedButton btn = new RoundedButton(
-                label,
-                CardPaket.COLOR_DUSTY_PINK,
-                CardPaket.COLOR_DARK_TEXT,
-                CardPaket.COLOR_DUSTY_PINK
-        );
-        btn.setHoverBackground(CardPaket.COLOR_DUSTY_PINK_DARK);
-        btn.setHoverForeground(Color.WHITE);
-        btn.setPreferredSize(new Dimension(210, 42));
-        btn.addActionListener(e -> action.run());
-        row.add(btn);
+        if (secondaryLabel != null && secondaryAction != null) {
+            RoundedButton btnSec = new RoundedButton(
+                    secondaryLabel,
+                    CardPaket.COLOR_WHITE,
+                    COLOR_ERROR,
+                    new Color(0xDF, 0xB3, 0xB3)
+            );
+            btnSec.setHoverBackground(COLOR_ERROR_BG);
+            btnSec.setHoverForeground(COLOR_ERROR);
+            btnSec.setPreferredSize(new Dimension(190, 42));
+            btnSec.addActionListener(e -> secondaryAction.run());
+            row.add(btnSec);
+        }
+        if (primaryLabel != null && primaryAction != null) {
+            RoundedButton btn = new RoundedButton(
+                    primaryLabel,
+                    CardPaket.COLOR_DUSTY_PINK,
+                    CardPaket.COLOR_DARK_TEXT,
+                    CardPaket.COLOR_DUSTY_PINK
+            );
+            btn.setHoverBackground(CardPaket.COLOR_DUSTY_PINK_DARK);
+            btn.setHoverForeground(Color.WHITE);
+            btn.setPreferredSize(new Dimension(210, 42));
+            btn.addActionListener(e -> primaryAction.run());
+            row.add(btn);
+        }
         return row;
     }
 
@@ -650,6 +873,22 @@ public class CekBookingPage extends JFrame {
         };
     }
 
+    private Color getRefundBadgeBg(Refund.StatusRefund status) {
+        return switch (status) {
+            case SELESAI -> COLOR_SUCCESS_BG;
+            case DITOLAK -> COLOR_ERROR_BG;
+            default -> COLOR_WARN_BG;
+        };
+    }
+
+    private Color getRefundBadgeFg(Refund.StatusRefund status) {
+        return switch (status) {
+            case SELESAI -> COLOR_SUCCESS;
+            case DITOLAK -> COLOR_ERROR;
+            default -> COLOR_WARN_TEXT;
+        };
+    }
+
     private JTextField createInputField(String tooltip) {
         JTextField tf = new JTextField();
         tf.setFont(new Font("SansSerif", Font.PLAIN, 14));
@@ -676,10 +915,12 @@ public class CekBookingPage extends JFrame {
     private static final class SearchResult {
         final Booking booking;
         final Pembayaran latestPembayaran;
+        final List<RefundItem> refunds;
 
-        SearchResult(Booking booking, Pembayaran latestPembayaran) {
+        SearchResult(Booking booking, Pembayaran latestPembayaran, List<RefundItem> refunds) {
             this.booking = booking;
             this.latestPembayaran = latestPembayaran;
+            this.refunds = refunds != null ? refunds : Collections.emptyList();
         }
     }
 

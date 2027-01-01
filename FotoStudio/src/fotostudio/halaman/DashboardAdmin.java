@@ -21,6 +21,7 @@ import Interface.DashboardInterface;
 import Interface.DashboardInterface.AktivitasItem;
 import Interface.DashboardInterface.AntreanPembayaranItem;
 import Interface.DashboardInterface.HasilPembatalan;
+import Interface.DashboardInterface.PenyebabPembatalan;
 import Interface.DashboardInterface.StatistikDashboard;
 import Interface.DashboardInterface.TitikBookingBulan;
 import Interface.DashboardInterface.TitikPendapatanBulan;
@@ -85,8 +86,6 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.border.EmptyBorder;
-import javax.swing.event.DocumentEvent;
-import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.JTableHeader;
@@ -122,6 +121,9 @@ public class DashboardAdmin extends JFrame {
     private static final String VIEW_BOOKING = "BOOKING";
     private static final String VIEW_PEMBAYARAN = "PEMBAYARAN";
     private static final String VIEW_REFUND = "REFUND";
+    private static final String VIEW_PAKET = "PAKET";
+    private static final String VIEW_KONSEP = "KONSEP";
+    private static final String VIEW_JADWAL = "JADWAL";
     private static final String VIEW_AKTIVITAS = "AKTIVITAS";
 
     private static final DateTimeFormatter FMT_DATE = DateTimeFormatter.ofPattern("dd MMM yyyy");
@@ -147,7 +149,15 @@ public class DashboardAdmin extends JFrame {
     private SidebarNavButton navBooking;
     private SidebarNavButton navPembayaran;
     private SidebarNavButton navRefund;
+    private SidebarNavButton navPaket;
+    private SidebarNavButton navKonsep;
+    private SidebarNavButton navJadwal;
     private SidebarNavButton navAktivitas;
+
+    // Panel manajemen katalog & jadwal
+    private PanelManajemenPaket panelPaket;
+    private PanelManajemenKonsep panelKonsep;
+    private PanelManajemenJadwal panelJadwal;
 
     // KPI values
     private JPanel kpiGrid;
@@ -180,6 +190,8 @@ public class DashboardAdmin extends JFrame {
     private RoundedButton btnTandaiSelesai;
     private RoundedButton btnBatalkanBooking;
     private RoundedButton btnTolakBooking;
+    private RoundedButton btnSetujuiBatal;
+    private RoundedButton btnTolakPengajuanBatal;
 
     // Verifikasi Pembayaran
     private JCheckBox chkHanyaMenunggu;
@@ -338,12 +350,18 @@ public class DashboardAdmin extends JFrame {
         navBooking = new SidebarNavButton("Daftar Booking");
         navPembayaran = new SidebarNavButton("Verifikasi DP");
         navRefund = new SidebarNavButton("Kelola Refund");
+        navPaket = new SidebarNavButton("Paket Foto");
+        navKonsep = new SidebarNavButton("Konsep Foto");
+        navJadwal = new SidebarNavButton("Jadwal Studio");
         navAktivitas = new SidebarNavButton("Aktivitas Admin");
 
         navRingkasan.addActionListener(e -> switchView(VIEW_RINGKASAN));
         navBooking.addActionListener(e -> switchView(VIEW_BOOKING));
         navPembayaran.addActionListener(e -> switchView(VIEW_PEMBAYARAN));
         navRefund.addActionListener(e -> switchView(VIEW_REFUND));
+        navPaket.addActionListener(e -> switchView(VIEW_PAKET));
+        navKonsep.addActionListener(e -> switchView(VIEW_KONSEP));
+        navJadwal.addActionListener(e -> switchView(VIEW_JADWAL));
         navAktivitas.addActionListener(e -> switchView(VIEW_AKTIVITAS));
 
         navList.add(navRingkasan);
@@ -353,6 +371,12 @@ public class DashboardAdmin extends JFrame {
         navList.add(navPembayaran);
         navList.add(Box.createVerticalStrut(6));
         navList.add(navRefund);
+        navList.add(Box.createVerticalStrut(6));
+        navList.add(navPaket);
+        navList.add(Box.createVerticalStrut(6));
+        navList.add(navKonsep);
+        navList.add(Box.createVerticalStrut(6));
+        navList.add(navJadwal);
         navList.add(Box.createVerticalStrut(6));
         navList.add(navAktivitas);
 
@@ -437,10 +461,17 @@ public class DashboardAdmin extends JFrame {
         contentCards = new JPanel(contentCardLayout);
         contentCards.setBackground(COLOR_BG);
 
+        panelPaket = new PanelManajemenPaket();
+        panelKonsep = new PanelManajemenKonsep();
+        panelJadwal = new PanelManajemenJadwal();
+
         contentCards.add(buildRingkasanView(), VIEW_RINGKASAN);
         contentCards.add(buildBookingView(), VIEW_BOOKING);
         contentCards.add(buildPembayaranView(), VIEW_PEMBAYARAN);
         contentCards.add(buildRefundView(), VIEW_REFUND);
+        contentCards.add(panelPaket, VIEW_PAKET);
+        contentCards.add(panelKonsep, VIEW_KONSEP);
+        contentCards.add(panelJadwal, VIEW_JADWAL);
         contentCards.add(buildAktivitasView(), VIEW_AKTIVITAS);
 
         mainArea.add(contentCards, BorderLayout.CENTER);
@@ -619,6 +650,8 @@ public class DashboardAdmin extends JFrame {
         btnTandaiSelesai = createActionBtn("Tandai Selesai", COLOR_SUCCESS, COLOR_BG);
         btnBatalkanBooking = createActionBtn("Batalkan Booking", COLOR_WARN, COLOR_BG);
         btnTolakBooking = createActionBtn("Tolak Booking", COLOR_ERROR, COLOR_BG);
+        btnSetujuiBatal = createActionBtn("Setujui Pembatalan", COLOR_WARN, COLOR_BG);
+        btnTolakPengajuanBatal = createActionBtn("Tolak Pengajuan Batal", COLOR_SIDEBAR, COLOR_PINK);
 
         btnDetailBooking.addActionListener(e -> aksiDetailBookingTerpilih());
         btnLihatBuktiBooking.addActionListener(e -> aksiLihatBuktiDariBooking());
@@ -628,6 +661,8 @@ public class DashboardAdmin extends JFrame {
         btnTandaiSelesai.addActionListener(e -> aksiTandaiSelesaiTerpilih());
         btnBatalkanBooking.addActionListener(e -> aksiBatalkanBooking());
         btnTolakBooking.addActionListener(e -> aksiTolakBooking());
+        btnSetujuiBatal.addActionListener(e -> aksiSetujuiPembatalanTerpilih());
+        btnTolakPengajuanBatal.addActionListener(e -> aksiTolakPengajuanBatalTerpilih());
 
         actionBar.add(btnDetailBooking);
         actionBar.add(btnLihatBuktiBooking);
@@ -635,6 +670,8 @@ public class DashboardAdmin extends JFrame {
         actionBar.add(btnTolakBuktiBooking);
         actionBar.add(btnCatatPelunasan);
         actionBar.add(btnTandaiSelesai);
+        actionBar.add(btnSetujuiBatal);
+        actionBar.add(btnTolakPengajuanBatal);
         actionBar.add(btnBatalkanBooking);
         actionBar.add(btnTolakBooking);
         panel.add(actionBar, BorderLayout.SOUTH);
@@ -817,6 +854,9 @@ public class DashboardAdmin extends JFrame {
         navBooking.setActive(VIEW_BOOKING.equals(view));
         navPembayaran.setActive(VIEW_PEMBAYARAN.equals(view));
         navRefund.setActive(VIEW_REFUND.equals(view));
+        navPaket.setActive(VIEW_PAKET.equals(view));
+        navKonsep.setActive(VIEW_KONSEP.equals(view));
+        navJadwal.setActive(VIEW_JADWAL.equals(view));
         navAktivitas.setActive(VIEW_AKTIVITAS.equals(view));
 
         switch (view) {
@@ -826,7 +866,7 @@ public class DashboardAdmin extends JFrame {
             }
             case VIEW_BOOKING -> {
                 lblHeaderTitle.setText("Manajemen Booking");
-                lblHeaderSubtitle.setText("Lihat detail booking, pelunasan, pembatalan, penolakan, dan penyelesaian sesi");
+                lblHeaderSubtitle.setText("Kelola detail booking, pengajuan pembatalan pelanggan, pelunasan, refund, dan penyelesaian");
             }
             case VIEW_PEMBAYARAN -> {
                 lblHeaderTitle.setText("Verifikasi Pembayaran DP");
@@ -836,9 +876,30 @@ public class DashboardAdmin extends JFrame {
                 lblHeaderTitle.setText("Pengelolaan Refund");
                 lblHeaderSubtitle.setText("Pantau refund yang sedang diproses dan tandai selesai setelah dana dikembalikan");
             }
+            case VIEW_PAKET -> {
+                lblHeaderTitle.setText("Manajemen Paket Foto");
+                lblHeaderSubtitle.setText("Tambah, edit, aktifkan/nonaktifkan paket, serta lindungi riwayat booking");
+                if (panelPaket != null) {
+                    panelPaket.muatData();
+                }
+            }
+            case VIEW_KONSEP -> {
+                lblHeaderTitle.setText("Manajemen Konsep Foto");
+                lblHeaderSubtitle.setText("Kelola katalog konsep/background dan unggah gambar aman ke uploads/konsep/");
+                if (panelKonsep != null) {
+                    panelKonsep.muatData();
+                }
+            }
+            case VIEW_JADWAL -> {
+                lblHeaderTitle.setText("Manajemen Jadwal Studio");
+                lblHeaderSubtitle.setText("Pantau slot per jam (09:00–17:00 WITA), tutup slot kosong, atau buka kembali slot tertutup");
+                if (panelJadwal != null) {
+                    panelJadwal.muatData();
+                }
+            }
             case VIEW_AKTIVITAS -> {
                 lblHeaderTitle.setText("Log Aktivitas Admin");
-                lblHeaderSubtitle.setText("Catatan login, verifikasi pembayaran, pembatalan, refund, dan keputusan booking");
+                lblHeaderSubtitle.setText("Catatan login, verifikasi pembayaran, pengajuan batal, pembatalan, dan refund");
             }
             default -> {
             }
@@ -906,6 +967,15 @@ public class DashboardAdmin extends JFrame {
                     applyPayments(snap.payments);
                     applyRefunds(snap.refunds);
                     applyLogs(snap.logs);
+                    if (panelPaket != null) {
+                        panelPaket.muatData();
+                    }
+                    if (panelKonsep != null) {
+                        panelKonsep.muatData();
+                    }
+                    if (panelJadwal != null) {
+                        panelJadwal.muatData();
+                    }
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(
                             DashboardAdmin.this,
@@ -1029,6 +1099,12 @@ public class DashboardAdmin extends JFrame {
         }
         if (lblSummaryRefundSelesai != null) {
             lblSummaryRefundSelesai.setText(CardPaket.formatRupiah(s.getTotalRefundSelesai()));
+        }
+
+        if (s.getBookingMenungguPembatalan() > 0) {
+            navBooking.setText("Daftar Booking (" + s.getBookingMenungguPembatalan() + ")");
+        } else {
+            navBooking.setText("Daftar Booking");
         }
 
         if (s.getPembayaranMenungguVerifikasi() > 0) {
@@ -1199,6 +1275,8 @@ public class DashboardAdmin extends JFrame {
             btnTandaiSelesai.setEnabled(false);
             btnBatalkanBooking.setEnabled(false);
             btnTolakBooking.setEnabled(false);
+            btnSetujuiBatal.setEnabled(false);
+            btnTolakPengajuanBatal.setEnabled(false);
             return;
         }
         StatusBooking sb = b.getStatusBooking();
@@ -1209,12 +1287,15 @@ public class DashboardAdmin extends JFrame {
                 || sb == StatusBooking.SELESAI;
 
         boolean waitingPay = sp == StatusPembayaran.MENUNGGU_VERIFIKASI && !finalState;
+        boolean waitingCancel = sb == StatusBooking.MENUNGGU_PEMBATALAN;
 
         btnTerimaBuktiBooking.setEnabled(waitingPay);
         btnTolakBuktiBooking.setEnabled(waitingPay);
         btnCatatPelunasan.setEnabled(!finalState && sp == StatusPembayaran.DP_TERVERIFIKASI);
         btnTandaiSelesai.setEnabled(sb == StatusBooking.DITERIMA && sp == StatusPembayaran.LUNAS);
-        btnBatalkanBooking.setEnabled(!finalState);
+        btnSetujuiBatal.setEnabled(waitingCancel);
+        btnTolakPengajuanBatal.setEnabled(waitingCancel);
+        btnBatalkanBooking.setEnabled(!finalState && !waitingCancel);
         btnTolakBooking.setEnabled(sb == StatusBooking.MENUNGGU_KONFIRMASI);
     }
 
@@ -1484,7 +1565,20 @@ public class DashboardAdmin extends JFrame {
             footer.add(btnSelesai);
         }
 
-        if (!finalState) {
+        if (sb == StatusBooking.MENUNGGU_PEMBATALAN) {
+            RoundedButton btnSetujui = createActionBtn("Setujui Pembatalan", COLOR_WARN, COLOR_BG);
+            btnSetujui.addActionListener(e -> {
+                dialog.dispose();
+                siapkanDialogTolakAtauBatal(b, true);
+            });
+            RoundedButton btnTolakReq = createActionBtn("Tolak Pengajuan Batal", COLOR_SIDEBAR, COLOR_PINK);
+            btnTolakReq.addActionListener(e -> {
+                dialog.dispose();
+                bukaDialogTolakPengajuanBatal(b);
+            });
+            footer.add(btnTolakReq);
+            footer.add(btnSetujui);
+        } else if (!finalState) {
             RoundedButton btnBatalBook = createActionBtn("Batalkan Booking", COLOR_WARN, COLOR_BG);
             btnBatalBook.addActionListener(e -> {
                 dialog.dispose();
@@ -1890,12 +1984,78 @@ public class DashboardAdmin extends JFrame {
         siapkanDialogTolakAtauBatal(b, true);
     }
 
+    private void aksiSetujuiPembatalanTerpilih() {
+        Booking b = getSelectedBooking();
+        if (b == null || actionInFlight || b.getStatusBooking() != StatusBooking.MENUNGGU_PEMBATALAN) {
+            return;
+        }
+        siapkanDialogTolakAtauBatal(b, true);
+    }
+
+    private void aksiTolakPengajuanBatalTerpilih() {
+        Booking b = getSelectedBooking();
+        if (b == null || actionInFlight || b.getStatusBooking() != StatusBooking.MENUNGGU_PEMBATALAN) {
+            return;
+        }
+        bukaDialogTolakPengajuanBatal(b);
+    }
+
     private void aksiTolakBooking() {
         Booking b = getSelectedBooking();
         if (b == null || actionInFlight) {
             return;
         }
         siapkanDialogTolakAtauBatal(b, false);
+    }
+
+    private void bukaDialogTolakPengajuanBatal(Booking b) {
+        String alasanPelanggan = b.getAlasanPembatalan() != null && !b.getAlasanPembatalan().isBlank()
+                ? b.getAlasanPembatalan().trim() : "(tidak tercatat)";
+        String catatan = JOptionPane.showInputDialog(
+                this,
+                "Tolak pengajuan pembatalan booking " + b.getKodeBooking() + "?\n"
+                        + "Alasan pelanggan: " + alasanPelanggan + "\n\n"
+                        + "Status booking akan dikembalikan ke status aktif dan slot jadwal tetap terkunci.\n"
+                        + "Masukkan alasan penolakan pengajuan (wajib):",
+                "Tolak Pengajuan Pembatalan",
+                JOptionPane.QUESTION_MESSAGE
+        );
+        if (catatan == null) {
+            return;
+        }
+        String catatanBersih = catatan.trim();
+        if (catatanBersih.isEmpty()) {
+            showWarning("Alasan penolakan pengajuan pembatalan wajib diisi.");
+            return;
+        }
+        setActionInFlight(true);
+        SwingWorker<Void, Void> worker = new SwingWorker<>() {
+            @Override
+            protected Void doInBackground() throws SQLException {
+                dashboardDao.tolakPengajuanPembatalan(b.getIdBooking(), currentAdmin.getIdAdmin(), catatanBersih);
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                setActionInFlight(false);
+                try {
+                    get();
+                    JOptionPane.showMessageDialog(
+                            DashboardAdmin.this,
+                            "Pengajuan pembatalan booking " + b.getKodeBooking() + " telah ditolak.\n"
+                                    + "Status booking dikembalikan ke status aktif dan slot jadwal tetap terkunci.",
+                            "Pengajuan Ditolak",
+                            JOptionPane.INFORMATION_MESSAGE
+                    );
+                    muatSemuaData();
+                } catch (Exception ex) {
+                    showWarning(formatUserError(ex, "Gagal menolak pengajuan pembatalan."));
+                    muatSemuaData();
+                }
+            }
+        };
+        worker.execute();
     }
 
     private void siapkanDialogTolakAtauBatal(Booking b, boolean isCancel) {
@@ -1927,15 +2087,19 @@ public class DashboardAdmin extends JFrame {
 
     private void tampilkanDialogKonfirmasiBatalAtauTolak(Booking b, BigDecimal totalTerbayar,
                                                          BigDecimal defaultPersen, boolean isCancel) {
-        String aksiJudul = isCancel ? "Batalkan Booking" : "Tolak Booking";
+        boolean dariPengajuanPelanggan = b.getStatusBooking() == StatusBooking.MENUNGGU_PEMBATALAN;
+        String aksiJudul = dariPengajuanPelanggan
+                ? "Setujui Pembatalan Booking"
+                : (isCancel ? "Batalkan Booking" : "Tolak Booking");
         String aksiLabel = isCancel ? "pembatalan" : "penolakan";
         boolean butuhRefund = totalTerbayar != null && totalTerbayar.compareTo(BigDecimal.ZERO) > 0;
         BigDecimal paid = totalTerbayar != null ? totalTerbayar : BigDecimal.ZERO;
         BigDecimal pctDefault = defaultPersen != null ? defaultPersen : RefundImple.DEFAULT_PERSENTASE_REFUND;
+        String pctPelangganLabel = pctDefault.stripTrailingZeros().toPlainString() + "%";
 
         JDialog dialog = new JDialog(this, aksiJudul + " — " + b.getKodeBooking(), true);
-        dialog.setSize(580, butuhRefund ? 620 : 500);
-        dialog.setMinimumSize(new Dimension(500, 440));
+        dialog.setSize(600, butuhRefund ? 660 : 560);
+        dialog.setMinimumSize(new Dimension(520, 480));
         dialog.setLocationRelativeTo(this);
 
         JPanel root = new JPanel(new BorderLayout(0, 14));
@@ -1972,7 +2136,7 @@ public class DashboardAdmin extends JFrame {
                 new EmptyBorder(10, 12, 10, 12)
         ));
         payBanner.setAlignmentX(LEFT_ALIGNMENT);
-        payBanner.setMaximumSize(new Dimension(Integer.MAX_VALUE, 84));
+        payBanner.setMaximumSize(new Dimension(Integer.MAX_VALUE, 90));
 
         JLabel lblPaidInfo = new JLabel(
                 "Total Pembayaran Terverifikasi: " + CardPaket.formatRupiah(paid)
@@ -1982,7 +2146,7 @@ public class DashboardAdmin extends JFrame {
 
         JLabel lblRefundFlag = new JLabel(
                 butuhRefund
-                        ? "<html>Tindakan ini <b>WAJIB membuat catatan refund</b> (status awal: DIPROSES). Slot jadwal akan dilepaskan.</html>"
+                        ? "<html>Tindakan ini <b>WAJIB membuat catatan refund</b> (status awal: DIPROSES). Persentase mengikuti penyebab pembatalan.</html>"
                         : "<html>Belum ada pembayaran terverifikasi. Booking akan dihentikan <b>tanpa membuat refund</b> dan slot dilepaskan.</html>"
         );
         lblRefundFlag.setFont(new Font("SansSerif", Font.PLAIN, 11));
@@ -1997,75 +2161,84 @@ public class DashboardAdmin extends JFrame {
         card.add(Box.createVerticalStrut(12));
         card.add(payBanner);
 
-        JTextField txtPersen = new JTextField(pctDefault.stripTrailingZeros().toPlainString());
-        JLabel lblNominalPreview = new JLabel();
+        // Pilihan penyebab pembatalan (wajib dipilih oleh admin)
+        card.add(Box.createVerticalStrut(12));
+        JLabel lblPenyebab = new JLabel("Penyebab Pembatalan (wajib dipilih):");
+        lblPenyebab.setFont(new Font("SansSerif", Font.BOLD, 12));
+        lblPenyebab.setForeground(COLOR_MUTED);
+        lblPenyebab.setAlignmentX(LEFT_ALIGNMENT);
+
+        String placeholderPenyebab = "-- Pilih Penyebab Pembatalan --";
+        JComboBox<Object> cmbPenyebab = new JComboBox<>(new Object[] {
+            placeholderPenyebab,
+            PenyebabPembatalan.PIHAK_STUDIO,
+            PenyebabPembatalan.PERMINTAAN_PELANGGAN
+        });
+        cmbPenyebab.setBackground(COLOR_SIDEBAR);
+        cmbPenyebab.setForeground(COLOR_WHITE);
+        cmbPenyebab.setFont(new Font("SansSerif", Font.BOLD, 12));
+        cmbPenyebab.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+        cmbPenyebab.setAlignmentX(LEFT_ALIGNMENT);
+
+        card.add(lblPenyebab);
+        card.add(Box.createVerticalStrut(6));
+        card.add(cmbPenyebab);
+
+        JLabel lblAturanPreview = new JLabel("Pilih penyebab untuk melihat persentase refund.");
+        lblAturanPreview.setFont(new Font("SansSerif", Font.BOLD, 12));
+        lblAturanPreview.setForeground(COLOR_MUTED);
+
+        JLabel lblNominalPreview = new JLabel("-");
+        lblNominalPreview.setFont(new Font("Serif", Font.BOLD, 18));
+        lblNominalPreview.setForeground(COLOR_PINK);
 
         if (butuhRefund) {
-            card.add(Box.createVerticalStrut(12));
+            card.add(Box.createVerticalStrut(10));
             JPanel refundBox = new JPanel(new GridLayout(2, 2, 10, 6));
             refundBox.setOpaque(false);
             refundBox.setAlignmentX(LEFT_ALIGNMENT);
             refundBox.setMaximumSize(new Dimension(Integer.MAX_VALUE, 68));
 
-            JLabel lblPct = new JLabel("Persentase Refund (0–100%):");
-            lblPct.setFont(new Font("SansSerif", Font.BOLD, 12));
-            lblPct.setForeground(COLOR_MUTED);
+            JLabel lblPctTitle = new JLabel("Aturan Persentase Refund:");
+            lblPctTitle.setFont(new Font("SansSerif", Font.BOLD, 12));
+            lblPctTitle.setForeground(COLOR_MUTED);
 
-            txtPersen.setFont(new Font("SansSerif", Font.BOLD, 13));
-            txtPersen.setBackground(COLOR_SIDEBAR);
-            txtPersen.setForeground(COLOR_WHITE);
-            txtPersen.setCaretColor(COLOR_PINK);
-            txtPersen.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(COLOR_BORDER, 1, true),
-                    new EmptyBorder(4, 10, 4, 10)
-            ));
-
-            JLabel lblNomTitle = new JLabel("Estimasi Nominal Refund:");
+            JLabel lblNomTitle = new JLabel("Nominal Refund Sebelum Konfirmasi:");
             lblNomTitle.setFont(new Font("SansSerif", Font.BOLD, 12));
             lblNomTitle.setForeground(COLOR_MUTED);
 
-            lblNominalPreview.setFont(new Font("Serif", Font.BOLD, 18));
-            lblNominalPreview.setForeground(COLOR_PINK);
-
-            Runnable recalc = () -> {
-                try {
-                    BigDecimal pct = parsePercent(txtPersen.getText());
-                    if (pct == null || pct.compareTo(BigDecimal.ZERO) < 0 || pct.compareTo(BigDecimal.valueOf(100)) > 0) {
-                        lblNominalPreview.setText("Tidak valid (0–100%)");
-                        lblNominalPreview.setForeground(COLOR_ERROR);
-                    } else {
-                        BigDecimal nom = paid.multiply(pct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-                        lblNominalPreview.setText(CardPaket.formatRupiah(nom));
-                        lblNominalPreview.setForeground(COLOR_PINK);
-                    }
-                } catch (Exception ignored) {
-                    lblNominalPreview.setText("Tidak valid");
-                    lblNominalPreview.setForeground(COLOR_ERROR);
-                }
-            };
-            recalc.run();
-            txtPersen.getDocument().addDocumentListener(new DocumentListener() {
-                @Override
-                public void insertUpdate(DocumentEvent e) {
-                    recalc.run();
-                }
-
-                @Override
-                public void removeUpdate(DocumentEvent e) {
-                    recalc.run();
-                }
-
-                @Override
-                public void changedUpdate(DocumentEvent e) {
-                    recalc.run();
-                }
-            });
-
-            refundBox.add(lblPct);
-            refundBox.add(txtPersen);
+            refundBox.add(lblPctTitle);
+            refundBox.add(lblAturanPreview);
             refundBox.add(lblNomTitle);
             refundBox.add(lblNominalPreview);
             card.add(refundBox);
+        }
+
+        Runnable updatePreview = () -> {
+            Object sel = cmbPenyebab.getSelectedItem();
+            if (sel instanceof PenyebabPembatalan p) {
+                BigDecimal pct = p == PenyebabPembatalan.PIHAK_STUDIO
+                        ? BigDecimal.valueOf(100)
+                        : pctDefault;
+                BigDecimal nom = paid.multiply(pct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                lblAturanPreview.setText(p == PenyebabPembatalan.PIHAK_STUDIO
+                        ? "100% (Kesalahan / kebijakan studio)"
+                        : pctPelangganLabel + " (Pengaturan aplikasi)");
+                lblAturanPreview.setForeground(COLOR_WHITE);
+                lblNominalPreview.setText(CardPaket.formatRupiah(nom));
+                lblNominalPreview.setForeground(COLOR_PINK);
+            } else {
+                lblAturanPreview.setText("Belum dipilih");
+                lblAturanPreview.setForeground(COLOR_WARN);
+                lblNominalPreview.setText("-");
+                lblNominalPreview.setForeground(COLOR_MUTED);
+            }
+        };
+        cmbPenyebab.addActionListener(e -> updatePreview.run());
+        if (dariPengajuanPelanggan) {
+            cmbPenyebab.setSelectedItem(PenyebabPembatalan.PERMINTAAN_PELANGGAN);
+        } else {
+            updatePreview.run();
         }
 
         card.add(Box.createVerticalStrut(12));
@@ -2082,6 +2255,9 @@ public class DashboardAdmin extends JFrame {
         areaAlasan.setForeground(COLOR_WHITE);
         areaAlasan.setCaretColor(COLOR_PINK);
         areaAlasan.setBorder(new EmptyBorder(8, 10, 8, 10));
+        if (dariPengajuanPelanggan && b.getAlasanPembatalan() != null && !b.getAlasanPembatalan().isBlank()) {
+            areaAlasan.setText("Disetujui sesuai pengajuan pelanggan: " + b.getAlasanPembatalan().trim());
+        }
 
         JScrollPane spAlasan = new JScrollPane(areaAlasan);
         spAlasan.setAlignmentX(LEFT_ALIGNMENT);
@@ -2104,25 +2280,31 @@ public class DashboardAdmin extends JFrame {
                 COLOR_BG
         );
         btnKonfirm.addActionListener(e -> {
+            Object selPenyebab = cmbPenyebab.getSelectedItem();
+            if (!(selPenyebab instanceof PenyebabPembatalan penyebab)) {
+                JOptionPane.showMessageDialog(
+                        dialog,
+                        "Penyebab pembatalan wajib dipilih sebelum melanjutkan.",
+                        "Validasi Penyebab",
+                        JOptionPane.WARNING_MESSAGE
+                );
+                return;
+            }
             String alasan = areaAlasan.getText() != null ? areaAlasan.getText().trim() : "";
             if (alasan.isEmpty()) {
                 JOptionPane.showMessageDialog(dialog, "Alasan " + aksiLabel + " wajib diisi.", "Validasi", JOptionPane.WARNING_MESSAGE);
                 return;
             }
-            BigDecimal persenFinal = null;
-            BigDecimal nominalFinal = BigDecimal.ZERO;
-            if (butuhRefund) {
-                persenFinal = parsePercent(txtPersen.getText());
-                if (persenFinal == null || persenFinal.compareTo(BigDecimal.ZERO) < 0
-                        || persenFinal.compareTo(BigDecimal.valueOf(100)) > 0) {
-                    JOptionPane.showMessageDialog(dialog, "Persentase refund harus berupa angka antara 0 sampai 100.", "Validasi", JOptionPane.WARNING_MESSAGE);
-                    return;
-                }
-                nominalFinal = paid.multiply(persenFinal).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-            }
+            BigDecimal persenFinal = penyebab == PenyebabPembatalan.PIHAK_STUDIO
+                    ? BigDecimal.valueOf(100)
+                    : pctDefault;
+            BigDecimal nominalFinal = butuhRefund
+                    ? paid.multiply(persenFinal).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
 
             String konfMsg = (isCancel ? "Batalkan booking " : "Tolak booking ") + b.getKodeBooking() + "?\n"
                     + "Pelanggan : " + b.getNamaPelanggan() + "\n"
+                    + "Penyebab  : " + penyebab.getLabel() + "\n"
                     + "Alasan    : " + alasan + "\n"
                     + (butuhRefund
                     ? "\nRefund akan dibuat (DIPROSES): " + CardPaket.formatRupiah(nominalFinal)
@@ -2139,7 +2321,7 @@ public class DashboardAdmin extends JFrame {
             btnKonfirm.setEnabled(false);
             btnTutup.setEnabled(false);
             dialog.dispose();
-            jalankanTolakAtauBatal(b, alasan, persenFinal, isCancel);
+            jalankanTolakAtauBatal(b, alasan, penyebab, isCancel);
         });
 
         footer.add(btnTutup);
@@ -2149,22 +2331,7 @@ public class DashboardAdmin extends JFrame {
         dialog.setVisible(true);
     }
 
-    private BigDecimal parsePercent(String raw) {
-        if (raw == null) {
-            return null;
-        }
-        String cleaned = raw.trim().replace(",", ".").replace("%", "");
-        if (cleaned.isEmpty()) {
-            return null;
-        }
-        try {
-            return new BigDecimal(cleaned).setScale(2, RoundingMode.HALF_UP);
-        } catch (NumberFormatException ignored) {
-            return null;
-        }
-    }
-
-    private void jalankanTolakAtauBatal(Booking b, String alasan, BigDecimal persenRefund, boolean isCancel) {
+    private void jalankanTolakAtauBatal(Booking b, String alasan, PenyebabPembatalan penyebab, boolean isCancel) {
         if (actionInFlight) {
             return;
         }
@@ -2173,9 +2340,9 @@ public class DashboardAdmin extends JFrame {
             @Override
             protected HasilPembatalan doInBackground() throws SQLException {
                 if (isCancel) {
-                    return dashboardDao.batalkanBooking(b.getIdBooking(), currentAdmin.getIdAdmin(), alasan, persenRefund);
+                    return dashboardDao.batalkanBooking(b.getIdBooking(), currentAdmin.getIdAdmin(), alasan, penyebab);
                 }
-                return dashboardDao.tolakBooking(b.getIdBooking(), currentAdmin.getIdAdmin(), alasan, persenRefund);
+                return dashboardDao.tolakBooking(b.getIdBooking(), currentAdmin.getIdAdmin(), alasan, penyebab);
             }
 
             @Override
@@ -2186,6 +2353,7 @@ public class DashboardAdmin extends JFrame {
                     StringBuilder msg = new StringBuilder();
                     msg.append("Booking ").append(b.getKodeBooking())
                             .append(isCancel ? " berhasil dibatalkan." : " berhasil ditolak.")
+                            .append("\nPenyebab       : ").append(penyebab.getLabel())
                             .append("\nSlot jadwal telah dilepaskan dan kembali tersedia.");
                     if (hasil.isAdaRefund()) {
                         msg.append("\n\nCatatan Refund Dibuat:")

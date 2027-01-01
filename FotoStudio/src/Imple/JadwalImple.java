@@ -17,7 +17,10 @@ import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -404,6 +407,114 @@ public class JadwalImple implements JadwalInterface {
             } finally {
                 conn.setAutoCommit(previousAutoCommit);
             }
+        }
+    }
+
+    @Override
+    public List<JadwalSlotAdminItem> getDaftarJadwalOperasionalAdmin(LocalDate tanggal) throws SQLException {
+        if (tanggal == null) {
+            throw new IllegalArgumentException("Tanggal jadwal wajib dipilih.");
+        }
+
+        LocalTime jamBuka = LocalTime.of(9, 0);
+        LocalTime jamTutup = LocalTime.of(17, 0);
+        int durasiMenit = 60;
+
+        String sqlCfg = "SELECT kunci, nilai FROM pengaturan "
+                + "WHERE kunci IN ('jam_buka', 'jam_tutup', 'durasi_sesi_menit')";
+        String sqlRows = "SELECT j.id_jadwal, j.tanggal, j.jam_mulai, j.jam_selesai, j.status_slot, "
+                + "j.id_booking, j.keterangan, "
+                + "b.kode_booking, b.status_booking, p.nama_lengkap AS nama_pelanggan "
+                + "FROM jadwal j "
+                + "LEFT JOIN booking b ON b.id_booking = j.id_booking "
+                + "LEFT JOIN pelanggan p ON p.id_pelanggan = b.id_pelanggan "
+                + "WHERE j.tanggal = ? "
+                + "ORDER BY j.jam_mulai ASC, j.id_jadwal ASC";
+
+        Map<LocalTime, JadwalSlotAdminItem> dbByStart = new LinkedHashMap<>();
+        try (Connection conn = Koneksi.getConnection()) {
+            Map<String, String> cfg = new HashMap<>();
+            try (PreparedStatement ps = conn.prepareStatement(sqlCfg);
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    cfg.put(rs.getString("kunci"), rs.getString("nilai"));
+                }
+            }
+            jamBuka = parseLocalTime(cfg.get("jam_buka"), jamBuka);
+            jamTutup = parseLocalTime(cfg.get("jam_tutup"), jamTutup);
+            durasiMenit = parsePositiveInt(cfg.get("durasi_sesi_menit"), durasiMenit);
+
+            try (PreparedStatement ps = conn.prepareStatement(sqlRows)) {
+                ps.setDate(1, Date.valueOf(tanggal));
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Time tMulai = rs.getTime("jam_mulai");
+                        Time tSelesai = rs.getTime("jam_selesai");
+                        LocalTime mulai = tMulai != null ? tMulai.toLocalTime() : null;
+                        LocalTime selesai = tSelesai != null ? tSelesai.toLocalTime() : null;
+                        int idBookingRaw = rs.getInt("id_booking");
+                        Integer idBooking = rs.wasNull() ? null : idBookingRaw;
+                        JadwalSlotAdminItem item = new JadwalSlotAdminItem(
+                                rs.getInt("id_jadwal"),
+                                tanggal,
+                                mulai,
+                                selesai,
+                                StatusSlot.valueOf(rs.getString("status_slot")),
+                                idBooking,
+                                rs.getString("kode_booking"),
+                                rs.getString("nama_pelanggan"),
+                                rs.getString("status_booking"),
+                                rs.getString("keterangan")
+                        );
+                        if (mulai != null) {
+                            dbByStart.put(mulai, item);
+                        }
+                    }
+                }
+            }
+        }
+
+        List<JadwalSlotAdminItem> result = new ArrayList<>();
+        LocalTime cursor = jamBuka;
+        while (!cursor.plusMinutes(durasiMenit).isAfter(jamTutup)) {
+            LocalTime slotEnd = cursor.plusMinutes(durasiMenit);
+            JadwalSlotAdminItem existing = dbByStart.remove(cursor);
+            if (existing != null) {
+                result.add(existing);
+            } else {
+                // Slot operasional default belum memiliki baris di DB -> tersedia
+                result.add(new JadwalSlotAdminItem(
+                        null, tanggal, cursor, slotEnd,
+                        StatusSlot.TERSEDIA, null, null, null, null, "Belum ada reservasi"
+                ));
+            }
+            cursor = slotEnd;
+        }
+        // Tambahkan bila ada baris di luar jam operasional standar
+        result.addAll(dbByStart.values());
+        return result;
+    }
+
+    private LocalTime parseLocalTime(String raw, LocalTime fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            return LocalTime.parse(raw.trim());
+        } catch (RuntimeException ex) {
+            return fallback;
+        }
+    }
+
+    private int parsePositiveInt(String raw, int fallback) {
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            int val = Integer.parseInt(raw.trim());
+            return val > 0 ? val : fallback;
+        } catch (NumberFormatException ex) {
+            return fallback;
         }
     }
 
