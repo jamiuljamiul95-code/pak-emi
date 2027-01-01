@@ -423,21 +423,15 @@ public class PaketFotoPage extends JFrame {
     }
 
     /**
-     * Hook navigasi menuju halaman booking.
-     * Alur form booking belum dibuat pada Tahap 3.
+     * Navigasi menuju halaman form booking untuk paket yang dipilih pelanggan.
      */
     private void navigateToBooking(PaketFoto paket) {
         if (bookingNavigator != null) {
             bookingNavigator.accept(paket);
             return;
         }
-        JOptionPane.showMessageDialog(
-                this,
-                "Paket terpilih: " + paket.getNamaPaket()
-                        + " (" + CardPaket.formatRupiah(paket.getHarga()) + ")\n\n"
-                        + "Navigasi sudah disiapkan. Halaman dan alur booking akan dibangun pada tahap berikutnya.",
-                "FotoStudio — Siap Menuju Booking",
-                JOptionPane.INFORMATION_MESSAGE
-        );
+        BookingPage bookingPage = new BookingPage(paket, this);
+        setVisible(false);
+        bookingPage.setVisible(true);
     }
 }

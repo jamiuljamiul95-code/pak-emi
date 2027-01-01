@@ -162,25 +162,80 @@ public class PelangganImple implements PelangganInterface {
 
     /**
      * Normalisasi nomor HP:
-     * 1. Hilangkan semua spasi dan tanda hubung.
-     * 2. Ubah awalan "+62" menjadi "0".
+     * 1. Hilangkan spasi, tanda hubung, titik, dan tanda kurung.
+     * 2. Ubah awalan "+62" atau "62" menjadi "0".
+     *
+     * Contoh:
+     * - "0812 3456 7890"     -> "081234567890"
+     * - "+62 812-3456-7890"  -> "081234567890"
+     * - "6281234567890"      -> "081234567890"
+     * - "(+62) 812.3456.789" -> "08123456789"
      */
     public static String normalizeNoHp(String rawNoHp) {
         if (rawNoHp == null) {
             return null;
         }
-        String cleaned = rawNoHp.replaceAll("[\\s\\-]+", "").trim();
+        String cleaned = rawNoHp.replaceAll("[\\s\\-.()]+", "").trim();
         if (cleaned.isEmpty()) {
             return null;
         }
         if (cleaned.startsWith("+62")) {
             cleaned = "0" + cleaned.substring(3);
+        } else if (cleaned.startsWith("62")) {
+            cleaned = "0" + cleaned.substring(2);
         }
         return cleaned;
     }
 
+    /**
+     * Mencari pelanggan berdasarkan nomor HP ter-normalisasi di dalam transaksi aktif (FOR UPDATE).
+     */
+    public Optional<Pelanggan> findByNoHpForUpdate(Connection conn, String noHp) throws SQLException {
+        String normalized = normalizeNoHp(noHp);
+        if (normalized == null) {
+            return Optional.empty();
+        }
+        String sql = SELECT_BASE + " WHERE no_hp = ? FOR UPDATE";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, normalized);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapRow(rs));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Menyimpan pelanggan baru di dalam transaksi JDBC milik pemanggil.
+     * Pemanggil bertanggung jawab atas commit/rollback/close koneksi.
+     */
+    public Pelanggan insert(Connection conn, Pelanggan pelanggan) throws SQLException {
+        if (conn == null) {
+            throw new IllegalArgumentException("Koneksi transaksi tidak boleh null.");
+        }
+        String normalizedPhone = prepareAndValidate(pelanggan, false);
+        if (isNoHpExists(conn, normalizedPhone, 0)) {
+            throw new SQLException("Nomor HP '" + normalizedPhone + "' sudah terdaftar.");
+        }
+        String sql = "INSERT INTO pelanggan (nama_lengkap, no_hp, email, catatan) VALUES (?, ?, ?, ?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            bindFields(ps, pelanggan);
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) {
+                    pelanggan.setIdPelanggan(keys.getInt(1));
+                }
+            }
+            return pelanggan;
+        } catch (SQLIntegrityConstraintViolationException ex) {
+            throw new SQLException("Nomor HP '" + normalizedPhone + "' sudah terdaftar.", ex);
+        }
+    }
+
     private String normalizePhoneFragment(String rawKeyword) {
-        if (!rawKeyword.matches("^[+0-9][0-9\\s\\-]*$")) {
+        if (!rawKeyword.matches("^[+0-9(][0-9\\s\\-.()]*$")) {
             return null;
         }
         return normalizeNoHp(rawKeyword);
@@ -226,7 +281,7 @@ public class PelangganImple implements PelangganInterface {
             throw new IllegalArgumentException("Nomor HP pelanggan wajib diisi.");
         }
         if (!normalizedPhone.matches("^0[0-9]{8,14}$")) {
-            throw new IllegalArgumentException("Format nomor HP tidak valid. Gunakan awalan 0 atau +62 (9-15 digit).");
+            throw new IllegalArgumentException("Format nomor HP tidak valid. Gunakan awalan 0, 62, atau +62 (9-15 digit).");
         }
         pelanggan.setNoHp(normalizedPhone);
         return normalizedPhone;

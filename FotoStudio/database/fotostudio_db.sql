@@ -196,7 +196,7 @@ CREATE TABLE `jadwal` (
   UNIQUE KEY `uq_jadwal_slot` (`tanggal`, `jam_mulai`),
   KEY `idx_jadwal_status` (`tanggal`, `status_slot`),
   KEY `fk_jadwal_booking` (`id_booking`),
-  CONSTRAINT `fk_jadwal_booking` FOREIGN KEY (`id_booking`) REFERENCES `booking` (`id_booking`) ON DELETE SET NULL ON UPDATE CASCADE,
+  CONSTRAINT `fk_jadwal_booking` FOREIGN KEY (`id_booking`) REFERENCES `booking` (`id_booking`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `chk_jadwal_jam` CHECK (`jam_selesai` > `jam_mulai`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

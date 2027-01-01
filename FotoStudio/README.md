@@ -6,11 +6,16 @@ Aplikasi desktop pemesanan jasa fotografi studio berbasis **Java Swing**, **JDBC
 Tahap yang selesai:
 - **Tahap 1 — Fondasi Project & Database**: Struktur package `SNAPSTUDIO`, `Main.java`, `PasswordUtil.java`, `Koneksi.java`, 13 `Entity`, `database/fotostudio_db.sql`, `config.properties.example`, `.gitignore`, dan 12 gambar placeholder demo di `assets/demo/`.
 - **Tahap 2 — DAO (`Interface` + `Imple`)**: `PaketFoto`, `KonsepFoto`, `Pelanggan`, dan `Jadwal` (dengan `PreparedStatement`, `try-with-resources`, transaksi JDBC, pengecekan overlap, dan `FOR UPDATE`).
-- **Tahap 3 — Normalisasi Pelanggan & Halaman Daftar Paket**: Normalisasi nomor HP di `PelangganImple` (hapus spasi/tanda hubung, `+62` → `0`, cek duplikat), komponen `CardPaket` & halaman `PaketFotoPage` (tema *Soft Elegant*, hanya paket aktif, dialog detail, hook navigasi booking), serta `Main.java` yang langsung membuka `PaketFotoPage` setelah koneksi sukses.
+- **Tahap 3 — Normalisasi Pelanggan & Halaman Daftar Paket**: Normalisasi nomor HP di `PelangganImple`, komponen `CardPaket`, halaman `PaketFotoPage`, serta `Main.java` yang langsung membuka `PaketFotoPage` setelah koneksi sukses.
+- **Tahap 4 — Sistem Booking**:
+  - `PelangganImple.normalizeNoHp()` mendukung awalan `0`, `62`, `+62` serta menghapus spasi, tanda hubung, titik, dan tanda kurung.
+  - FK `jadwal.id_booking` diperbarui ke `ON DELETE RESTRICT` pada `database/fotostudio_db.sql` dan tersedia skrip migrasi `database/migrations/2027_01_01_fk_jadwal_booking_restrict.sql`.
+  - `BookingInterface` & `BookingImple` (transaksi booking atomik + pembatalan/penolakan/kedaluwarsa yang melepas slot lewat `lepasSlotDariBooking()`).
+  - `BookingPage` (tema *Soft Elegant*, slot 09:00–17:00 langsung dari database, validasi H-1 s.d. H+30 & kapasitas, dialog konfirmasi kode booking), terhubung dari tombol Booking pada `PaketFotoPage`.
 
 > **Catatan Kejujuran Teknis**:
 > 1. Lingkungan pembuatan project ini tidak memiliki `javac`/JDK, MySQL server, maupun Apache NetBeans. Karena itu seluruh file `.java` **belum dikompilasi/diuji terhadap MySQL hidup** di sini dan perlu Anda compile/jalankan di NetBeans 31 + XAMPP lokal.
-> 2. Saya **tidak membuat file `.form` palsu**. `PaketFotoPage` dan `CardPaket` saat ini ditulis secara programatik (tanpa metadata XML `.form`), sehingga **belum dapat diedit langsung melalui tab Design (GUI Builder) NetBeans** sampai dibuat ulang sebagai *JFrame Form / JPanel Form* di dalam NetBeans.
+> 2. Saya **tidak membuat file `.form` palsu**. `PaketFotoPage`, `BookingPage`, dan `CardPaket` saat ini ditulis secara programatik (tanpa metadata XML `.form`), sehingga **belum dapat diedit langsung melalui tab Design (GUI Builder) NetBeans** sampai dibuat ulang sebagai *JFrame Form / JPanel Form* di dalam NetBeans.
 
 ## Struktur Folder
 ```text
@@ -19,16 +24,17 @@ FotoStudio/
 │   └── demo/                  # 12 gambar placeholder data demonstrasi (ikut GitHub)
 ├── src/
 │   ├── Entity/                # 13 POJO Entity + Enum status (sesuai tabel MySQL)
-│   ├── Interface/             # Kontrak DAO (PaketFoto, KonsepFoto, Pelanggan, Jadwal)
-│   ├── Imple/                 # Implementasi JDBC & transaksi (termasuk normalisasi HP)
+│   ├── Interface/             # Kontrak DAO (PaketFoto, KonsepFoto, Pelanggan, Jadwal, Booking)
+│   ├── Imple/                 # Implementasi JDBC & transaksi
 │   ├── Koneksi/               # Koneksi.java (JDBC + config.properties)
 │   └── fotostudio/
 │       ├── Main.java          # Entry point Swing -> cek DB -> buka PaketFotoPage
 │       ├── PasswordUtil.java  # PBKDF2WithHmacSHA256 hash & verify
-│       ├── halaman/           # PaketFotoPage.java (programatik, belum ada .form)
+│       ├── halaman/           # PaketFotoPage.java, BookingPage.java (programatik, belum ada .form)
 │       └── komponen/          # CardPaket.java (Soft Elegant reusable card)
 ├── database/
-│   └── fotostudio_db.sql      # Schema lengkap + data demonstrasi
+│   ├── fotostudio_db.sql      # Schema lengkap + data demonstrasi
+│   └── migrations/            # Migrasi FK jadwal.id_booking ON DELETE RESTRICT
 ├── uploads/                   # File upload runtime pengguna (diabaikan .gitignore)
 │   ├── galeri/
 │   ├── pembayaran/
