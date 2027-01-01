@@ -57,13 +57,14 @@ public class PelangganImple implements PelangganInterface {
 
     @Override
     public Optional<Pelanggan> findByNoHp(String noHp) throws SQLException {
-        if (noHp == null || noHp.isBlank()) {
+        String normalized = normalizeNoHp(noHp);
+        if (normalized == null) {
             return Optional.empty();
         }
         String sql = SELECT_BASE + " WHERE no_hp = ?";
         try (Connection conn = Koneksi.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, noHp.trim());
+            ps.setString(1, normalized);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
                     return Optional.of(mapRow(rs));
@@ -78,16 +79,21 @@ public class PelangganImple implements PelangganInterface {
         if (keyword == null || keyword.isBlank()) {
             return findAll();
         }
-        String pattern = "%" + keyword.trim() + "%";
+        String trimmed = keyword.trim();
+        String textPattern = "%" + trimmed + "%";
+        // Jika kata kunci menyerupai nomor HP (mis. +62 812 / 0812-3456), normalisasi juga untuk pencarian no_hp.
+        String phoneQuery = normalizePhoneFragment(trimmed);
+        String phonePattern = "%" + (phoneQuery != null ? phoneQuery : trimmed) + "%";
+
         String sql = SELECT_BASE
                 + " WHERE nama_lengkap LIKE ? OR no_hp LIKE ? OR COALESCE(email, '') LIKE ?"
                 + " ORDER BY nama_lengkap ASC, id_pelanggan ASC";
         List<Pelanggan> list = new ArrayList<>();
         try (Connection conn = Koneksi.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, pattern);
-            ps.setString(2, pattern);
-            ps.setString(3, pattern);
+            ps.setString(1, textPattern);
+            ps.setString(2, phonePattern);
+            ps.setString(3, textPattern);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     list.add(mapRow(rs));
@@ -99,35 +105,43 @@ public class PelangganImple implements PelangganInterface {
 
     @Override
     public Pelanggan insert(Pelanggan pelanggan) throws SQLException {
-        validatePelanggan(pelanggan, false);
+        String normalizedPhone = prepareAndValidate(pelanggan, false);
         String sql = "INSERT INTO pelanggan (nama_lengkap, no_hp, email, catatan) VALUES (?, ?, ?, ?)";
-        try (Connection conn = Koneksi.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
-            bindFields(ps, pelanggan);
-            ps.executeUpdate();
-            try (ResultSet keys = ps.getGeneratedKeys()) {
-                if (keys.next()) {
-                    pelanggan.setIdPelanggan(keys.getInt(1));
-                }
+        try (Connection conn = Koneksi.getConnection()) {
+            if (isNoHpExists(conn, normalizedPhone, 0)) {
+                throw new SQLException("Nomor HP '" + normalizedPhone + "' sudah terdaftar.");
             }
-            return pelanggan;
+            try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                bindFields(ps, pelanggan);
+                ps.executeUpdate();
+                try (ResultSet keys = ps.getGeneratedKeys()) {
+                    if (keys.next()) {
+                        pelanggan.setIdPelanggan(keys.getInt(1));
+                    }
+                }
+                return pelanggan;
+            }
         } catch (SQLIntegrityConstraintViolationException ex) {
-            throw new SQLException("Nomor HP '" + pelanggan.getNoHp() + "' sudah terdaftar.", ex);
+            throw new SQLException("Nomor HP '" + normalizedPhone + "' sudah terdaftar.", ex);
         }
     }
 
     @Override
     public boolean update(Pelanggan pelanggan) throws SQLException {
-        validatePelanggan(pelanggan, true);
+        String normalizedPhone = prepareAndValidate(pelanggan, true);
         String sql = "UPDATE pelanggan SET nama_lengkap = ?, no_hp = ?, email = ?, catatan = ? "
                 + "WHERE id_pelanggan = ?";
-        try (Connection conn = Koneksi.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            bindFields(ps, pelanggan);
-            ps.setInt(5, pelanggan.getIdPelanggan());
-            return ps.executeUpdate() > 0;
+        try (Connection conn = Koneksi.getConnection()) {
+            if (isNoHpExists(conn, normalizedPhone, pelanggan.getIdPelanggan())) {
+                throw new SQLException("Nomor HP '" + normalizedPhone + "' sudah digunakan pelanggan lain.");
+            }
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                bindFields(ps, pelanggan);
+                ps.setInt(5, pelanggan.getIdPelanggan());
+                return ps.executeUpdate() > 0;
+            }
         } catch (SQLIntegrityConstraintViolationException ex) {
-            throw new SQLException("Nomor HP '" + pelanggan.getNoHp() + "' sudah digunakan pelanggan lain.", ex);
+            throw new SQLException("Nomor HP '" + normalizedPhone + "' sudah digunakan pelanggan lain.", ex);
         }
     }
 
@@ -146,9 +160,46 @@ public class PelangganImple implements PelangganInterface {
         }
     }
 
+    /**
+     * Normalisasi nomor HP:
+     * 1. Hilangkan semua spasi dan tanda hubung.
+     * 2. Ubah awalan "+62" menjadi "0".
+     */
+    public static String normalizeNoHp(String rawNoHp) {
+        if (rawNoHp == null) {
+            return null;
+        }
+        String cleaned = rawNoHp.replaceAll("[\\s\\-]+", "").trim();
+        if (cleaned.isEmpty()) {
+            return null;
+        }
+        if (cleaned.startsWith("+62")) {
+            cleaned = "0" + cleaned.substring(3);
+        }
+        return cleaned;
+    }
+
+    private String normalizePhoneFragment(String rawKeyword) {
+        if (!rawKeyword.matches("^[+0-9][0-9\\s\\-]*$")) {
+            return null;
+        }
+        return normalizeNoHp(rawKeyword);
+    }
+
+    private boolean isNoHpExists(Connection conn, String normalizedNoHp, int excludeId) throws SQLException {
+        String sql = "SELECT 1 FROM pelanggan WHERE no_hp = ? AND id_pelanggan <> ? LIMIT 1";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, normalizedNoHp);
+            ps.setInt(2, excludeId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     private void bindFields(PreparedStatement ps, Pelanggan pelanggan) throws SQLException {
         ps.setString(1, pelanggan.getNamaLengkap().trim());
-        ps.setString(2, pelanggan.getNoHp().trim());
+        ps.setString(2, pelanggan.getNoHp());
         ps.setString(3, normalizeOptional(pelanggan.getEmail()));
         ps.setString(4, normalizeOptional(pelanggan.getCatatan()));
     }
@@ -160,7 +211,7 @@ public class PelangganImple implements PelangganInterface {
         return value.trim();
     }
 
-    private void validatePelanggan(Pelanggan pelanggan, boolean requireId) {
+    private String prepareAndValidate(Pelanggan pelanggan, boolean requireId) {
         if (pelanggan == null) {
             throw new IllegalArgumentException("Data pelanggan tidak boleh kosong.");
         }
@@ -170,13 +221,15 @@ public class PelangganImple implements PelangganInterface {
         if (pelanggan.getNamaLengkap() == null || pelanggan.getNamaLengkap().isBlank()) {
             throw new IllegalArgumentException("Nama lengkap pelanggan wajib diisi.");
         }
-        if (pelanggan.getNoHp() == null || pelanggan.getNoHp().isBlank()) {
+        String normalizedPhone = normalizeNoHp(pelanggan.getNoHp());
+        if (normalizedPhone == null) {
             throw new IllegalArgumentException("Nomor HP pelanggan wajib diisi.");
         }
-        String cleanPhone = pelanggan.getNoHp().trim();
-        if (!cleanPhone.matches("^[0-9+][0-9\\-\\s]{8,18}$")) {
-            throw new IllegalArgumentException("Format nomor HP tidak valid.");
+        if (!normalizedPhone.matches("^0[0-9]{8,14}$")) {
+            throw new IllegalArgumentException("Format nomor HP tidak valid. Gunakan awalan 0 atau +62 (9-15 digit).");
         }
+        pelanggan.setNoHp(normalizedPhone);
+        return normalizedPhone;
     }
 
     private Pelanggan mapRow(ResultSet rs) throws SQLException {

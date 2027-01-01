@@ -6,10 +6,11 @@ Aplikasi desktop pemesanan jasa fotografi studio berbasis **Java Swing**, **JDBC
 Tahap yang selesai:
 - **Tahap 1 — Fondasi Project & Database**: Struktur package `SNAPSTUDIO`, `Main.java`, `PasswordUtil.java`, `Koneksi.java`, 13 `Entity`, `database/fotostudio_db.sql`, `config.properties.example`, `.gitignore`, dan 12 gambar placeholder demo di `assets/demo/`.
 - **Tahap 2 — DAO (`Interface` + `Imple`)**: `PaketFoto`, `KonsepFoto`, `Pelanggan`, dan `Jadwal` (dengan `PreparedStatement`, `try-with-resources`, transaksi JDBC, pengecekan overlap, dan `FOR UPDATE`).
+- **Tahap 3 — Normalisasi Pelanggan & Halaman Daftar Paket**: Normalisasi nomor HP di `PelangganImple` (hapus spasi/tanda hubung, `+62` → `0`, cek duplikat), komponen `CardPaket` & halaman `PaketFotoPage` (tema *Soft Elegant*, hanya paket aktif, dialog detail, hook navigasi booking), serta `Main.java` yang langsung membuka `PaketFotoPage` setelah koneksi sukses.
 
 > **Catatan Kejujuran Teknis**:
 > 1. Lingkungan pembuatan project ini tidak memiliki `javac`/JDK, MySQL server, maupun Apache NetBeans. Karena itu seluruh file `.java` **belum dikompilasi/diuji terhadap MySQL hidup** di sini dan perlu Anda compile/jalankan di NetBeans 31 + XAMPP lokal.
-> 2. Saya **tidak membuat file `.form` palsu** karena metadata XML `.form` NetBeans GUI Builder dihasilkan dan dikelola langsung oleh Matisse/NetBeans Form Editor agar tidak rusak saat dibuka di tab **Design**.
+> 2. Saya **tidak membuat file `.form` palsu**. `PaketFotoPage` dan `CardPaket` saat ini ditulis secara programatik (tanpa metadata XML `.form`), sehingga **belum dapat diedit langsung melalui tab Design (GUI Builder) NetBeans** sampai dibuat ulang sebagai *JFrame Form / JPanel Form* di dalam NetBeans.
 
 ## Struktur Folder
 ```text
@@ -19,13 +20,13 @@ FotoStudio/
 ├── src/
 │   ├── Entity/                # 13 POJO Entity + Enum status (sesuai tabel MySQL)
 │   ├── Interface/             # Kontrak DAO (PaketFoto, KonsepFoto, Pelanggan, Jadwal)
-│   ├── Imple/                 # Implementasi JDBC & transaksi
+│   ├── Imple/                 # Implementasi JDBC & transaksi (termasuk normalisasi HP)
 │   ├── Koneksi/               # Koneksi.java (JDBC + config.properties)
 │   └── fotostudio/
-│       ├── Main.java          # Entry point Swing + cek koneksi awal
+│       ├── Main.java          # Entry point Swing -> cek DB -> buka PaketFotoPage
 │       ├── PasswordUtil.java  # PBKDF2WithHmacSHA256 hash & verify
-│       ├── halaman/           # Form GUI pelanggan & admin (tahap berikutnya)
-│       └── komponen/          # Komponen Swing reusable
+│       ├── halaman/           # PaketFotoPage.java (programatik, belum ada .form)
+│       └── komponen/          # CardPaket.java (Soft Elegant reusable card)
 ├── database/
 │   └── fotostudio_db.sql      # Schema lengkap + data demonstrasi
 ├── uploads/                   # File upload runtime pengguna (diabaikan .gitignore)
