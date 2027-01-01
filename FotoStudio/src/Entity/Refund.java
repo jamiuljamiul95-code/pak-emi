@@ -9,7 +9,11 @@ import java.time.LocalDateTime;
 public class Refund {
 
     public enum StatusRefund {
-        MENUNGGU, DIPROSES, SELESAI, DITOLAK
+        MENUNGGU, DIPROSES, SELESAI, DITOLAK;
+
+        public String getLabel() {
+            return name().charAt(0) + name().substring(1).toLowerCase();
+        }
     }
 
     private int idRefund;
