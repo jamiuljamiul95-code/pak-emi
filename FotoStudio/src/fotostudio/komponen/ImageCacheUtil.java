@@ -5,7 +5,10 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.ref.WeakReference;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Iterator;
@@ -252,11 +255,13 @@ public final class ImageCacheUtil {
                 if (secondHit != null) {
                     return secondHit;
                 }
+                BufferedImage decoded;
                 Path file = resolveExistingPath(key.normalizedPath);
-                if (file == null) {
-                    return null;
+                if (file != null) {
+                    decoded = decodeAndScale(file, key.maxWidth, key.maxHeight);
+                } else {
+                    decoded = decodeFromClasspath(key.normalizedPath, key.maxWidth, key.maxHeight);
                 }
-                BufferedImage decoded = decodeAndScale(file, key.maxWidth, key.maxHeight);
                 if (decoded != null) {
                     putCache(key, decoded);
                 }
@@ -410,17 +415,67 @@ public final class ImageCacheUtil {
         return normalized;
     }
 
-    private static Path resolveExistingPath(String normalizedPath) {
-        Path[] candidates = new Path[] {
-            Path.of(normalizedPath),
-            Path.of("FotoStudio", normalizedPath)
-        };
-        for (Path candidate : candidates) {
-            if (Files.isRegularFile(candidate)) {
-                return candidate;
+    /**
+     * Mencari file gambar fisik secara tangguh: relatif {@code user.dir}, subfolder
+     * {@code FotoStudio/}, parent directory hingga 4 level, serta lokasi folder kelas/JAR.
+     */
+    public static Path resolveExistingPath(String normalizedPath) {
+        if (normalizedPath == null || normalizedPath.isBlank() || normalizedPath.contains("..")) {
+            return null;
+        }
+        String clean = normalizedPath.trim().replace('\\', '/');
+
+        Path cwd = Path.of("").toAbsolutePath().normalize();
+        Path found = searchAncestors(cwd, clean, 4);
+        if (found != null) {
+            return found;
+        }
+
+        // Fallback berdasarkan lokasi build/classes atau dist/FotoStudio.jar (NetBeans run)
+        try {
+            URI codeUri = ImageCacheUtil.class.getProtectionDomain().getCodeSource().getLocation().toURI();
+            Path codePath = Path.of(codeUri).toAbsolutePath().normalize();
+            Path base = Files.isDirectory(codePath) ? codePath : codePath.getParent();
+            if (base != null) {
+                return searchAncestors(base, clean, 5);
             }
+        } catch (URISyntaxException | SecurityException | IllegalArgumentException ignored) {
+            // Lanjutkan ke fallback classpath
         }
         return null;
+    }
+
+    private static Path searchAncestors(Path startDir, String normalizedRelative, int maxLevelsUp) {
+        Path dir = startDir;
+        for (int level = 0; level <= maxLevelsUp && dir != null; level++) {
+            Path direct = dir.resolve(normalizedRelative).normalize();
+            if (direct.startsWith(dir) && Files.isRegularFile(direct)) {
+                return direct;
+            }
+            Path nested = dir.resolve("FotoStudio").resolve(normalizedRelative).normalize();
+            if (nested.startsWith(dir) && Files.isRegularFile(nested)) {
+                return nested;
+            }
+            dir = dir.getParent();
+        }
+        return null;
+    }
+
+    private static BufferedImage decodeFromClasspath(String normalizedPath, int maxWidth, int maxHeight) {
+        ClassLoader cl = ImageCacheUtil.class.getClassLoader();
+        if (cl == null) {
+            return null;
+        }
+        String resourcePath = normalizedPath.startsWith("/") ? normalizedPath.substring(1) : normalizedPath;
+        try (InputStream in = cl.getResourceAsStream(resourcePath)) {
+            if (in == null) {
+                return null;
+            }
+            BufferedImage raw = ImageIO.read(in);
+            return raw != null ? scaleToFitProportional(raw, maxWidth, maxHeight) : null;
+        } catch (IOException | RuntimeException ex) {
+            return null;
+        }
     }
 
     private static void runOnEdt(Runnable action) {
