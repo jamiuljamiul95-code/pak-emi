@@ -1,0 +1,195 @@
+package Imple;
+
+import Entity.Pelanggan;
+import Interface.PelangganInterface;
+import Koneksi.Koneksi;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.SQLIntegrityConstraintViolationException;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Implementasi JDBC untuk operasi tabel {@code pelanggan}.
+ */
+public class PelangganImple implements PelangganInterface {
+
+    private static final String SELECT_BASE =
+            "SELECT id_pelanggan, nama_lengkap, no_hp, email, catatan, created_at, updated_at "
+            + "FROM pelanggan";
+
+    @Override
+    public List<Pelanggan> findAll() throws SQLException {
+        String sql = SELECT_BASE + " ORDER BY nama_lengkap ASC, id_pelanggan ASC";
+        List<Pelanggan> list = new ArrayList<>();
+        try (Connection conn = Koneksi.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                list.add(mapRow(rs));
+            }
+        }
+        return list;
+    }
+
+    @Override
+    public Optional<Pelanggan> findById(int idPelanggan) throws SQLException {
+        if (idPelanggan <= 0) {
+            return Optional.empty();
+        }
+        String sql = SELECT_BASE + " WHERE id_pelanggan = ?";
+        try (Connection conn = Koneksi.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idPelanggan);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapRow(rs));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public Optional<Pelanggan> findByNoHp(String noHp) throws SQLException {
+        if (noHp == null || noHp.isBlank()) {
+            return Optional.empty();
+        }
+        String sql = SELECT_BASE + " WHERE no_hp = ?";
+        try (Connection conn = Koneksi.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, noHp.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return Optional.of(mapRow(rs));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public List<Pelanggan> search(String keyword) throws SQLException {
+        if (keyword == null || keyword.isBlank()) {
+            return findAll();
+        }
+        String pattern = "%" + keyword.trim() + "%";
+        String sql = SELECT_BASE
+                + " WHERE nama_lengkap LIKE ? OR no_hp LIKE ? OR COALESCE(email, '') LIKE ?"
+                + " ORDER BY nama_lengkap ASC, id_pelanggan ASC";
+        List<Pelanggan> list = new ArrayList<>();
+        try (Connection conn = Koneksi.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, pattern);
+            ps.setString(2, pattern);
+            ps.setString(3, pattern);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(mapRow(rs));
+                }
+            }
+        }
+        return list;
+    }
+
+    @Override
+    public Pelanggan insert(Pelanggan pelanggan) throws SQLException {
+        validatePelanggan(pelanggan, false);
+        String sql = "INSERT INTO pelanggan (nama_lengkap, no_hp, email, catatan) VALUES (?, ?, ?, ?)";
+        try (Connection conn = Koneksi.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            bindFields(ps, pelanggan);
+            ps.executeUpdate();
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys.next()) {
+                    pelanggan.setIdPelanggan(keys.getInt(1));
+                }
+            }
+            return pelanggan;
+        } catch (SQLIntegrityConstraintViolationException ex) {
+            throw new SQLException("Nomor HP '" + pelanggan.getNoHp() + "' sudah terdaftar.", ex);
+        }
+    }
+
+    @Override
+    public boolean update(Pelanggan pelanggan) throws SQLException {
+        validatePelanggan(pelanggan, true);
+        String sql = "UPDATE pelanggan SET nama_lengkap = ?, no_hp = ?, email = ?, catatan = ? "
+                + "WHERE id_pelanggan = ?";
+        try (Connection conn = Koneksi.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            bindFields(ps, pelanggan);
+            ps.setInt(5, pelanggan.getIdPelanggan());
+            return ps.executeUpdate() > 0;
+        } catch (SQLIntegrityConstraintViolationException ex) {
+            throw new SQLException("Nomor HP '" + pelanggan.getNoHp() + "' sudah digunakan pelanggan lain.", ex);
+        }
+    }
+
+    @Override
+    public boolean delete(int idPelanggan) throws SQLException {
+        if (idPelanggan <= 0) {
+            throw new IllegalArgumentException("ID pelanggan tidak valid.");
+        }
+        String sql = "DELETE FROM pelanggan WHERE id_pelanggan = ?";
+        try (Connection conn = Koneksi.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, idPelanggan);
+            return ps.executeUpdate() > 0;
+        } catch (SQLIntegrityConstraintViolationException ex) {
+            throw new SQLException("Data pelanggan tidak dapat dihapus karena masih memiliki riwayat booking.", ex);
+        }
+    }
+
+    private void bindFields(PreparedStatement ps, Pelanggan pelanggan) throws SQLException {
+        ps.setString(1, pelanggan.getNamaLengkap().trim());
+        ps.setString(2, pelanggan.getNoHp().trim());
+        ps.setString(3, normalizeOptional(pelanggan.getEmail()));
+        ps.setString(4, normalizeOptional(pelanggan.getCatatan()));
+    }
+
+    private String normalizeOptional(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        return value.trim();
+    }
+
+    private void validatePelanggan(Pelanggan pelanggan, boolean requireId) {
+        if (pelanggan == null) {
+            throw new IllegalArgumentException("Data pelanggan tidak boleh kosong.");
+        }
+        if (requireId && pelanggan.getIdPelanggan() <= 0) {
+            throw new IllegalArgumentException("ID pelanggan tidak valid.");
+        }
+        if (pelanggan.getNamaLengkap() == null || pelanggan.getNamaLengkap().isBlank()) {
+            throw new IllegalArgumentException("Nama lengkap pelanggan wajib diisi.");
+        }
+        if (pelanggan.getNoHp() == null || pelanggan.getNoHp().isBlank()) {
+            throw new IllegalArgumentException("Nomor HP pelanggan wajib diisi.");
+        }
+        String cleanPhone = pelanggan.getNoHp().trim();
+        if (!cleanPhone.matches("^[0-9+][0-9\\-\\s]{8,18}$")) {
+            throw new IllegalArgumentException("Format nomor HP tidak valid.");
+        }
+    }
+
+    private Pelanggan mapRow(ResultSet rs) throws SQLException {
+        Pelanggan pelanggan = new Pelanggan();
+        pelanggan.setIdPelanggan(rs.getInt("id_pelanggan"));
+        pelanggan.setNamaLengkap(rs.getString("nama_lengkap"));
+        pelanggan.setNoHp(rs.getString("no_hp"));
+        pelanggan.setEmail(rs.getString("email"));
+        pelanggan.setCatatan(rs.getString("catatan"));
+        Timestamp created = rs.getTimestamp("created_at");
+        Timestamp updated = rs.getTimestamp("updated_at");
+        pelanggan.setCreatedAt(created != null ? created.toLocalDateTime() : null);
+        pelanggan.setUpdatedAt(updated != null ? updated.toLocalDateTime() : null);
+        return pelanggan;
+    }
+}

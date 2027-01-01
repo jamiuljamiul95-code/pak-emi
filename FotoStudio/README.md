@@ -1,37 +1,40 @@
 # FotoStudio (Java Swing Desktop Application)
 
-Aplikasi desktop pemesanan jasa fotografi studio berbasis **Java Swing**, **JDBC**, dan **MySQL** untuk **Apache NetBeans IDE 31** (kompatibel dengan **JDK 25**).
+Aplikasi desktop pemesanan jasa fotografi studio berbasis **Java Swing**, **JDBC**, dan **MySQL** untuk **Apache NetBeans IDE 31** (kompatibel dengan **JDK 21** dan di atasnya).
 
 ## Status Saat Ini
-Tahap yang selesai pada iterasi ini:
-- **Tahap 1 — Fondasi Project**: Struktur package mengikuti referensi `SNAPSTUDIO`, `Main.java`, `PasswordUtil.java`, folder `uploads/` & `backups/`.
-- **Tahap 2 — Database & Koneksi**: `database/fotostudio_db.sql` (13 tabel + FK + `UNIQUE` anti double-booking + seed data), `config.properties.example`, `Koneksi.java`, dan 13 kelas `Entity`.
+Tahap yang selesai:
+- **Tahap 1 — Fondasi Project & Database**: Struktur package `SNAPSTUDIO`, `Main.java`, `PasswordUtil.java`, `Koneksi.java`, 13 `Entity`, `database/fotostudio_db.sql`, `config.properties.example`, `.gitignore`, dan 12 gambar placeholder demo di `assets/demo/`.
+- **Tahap 2 — DAO (`Interface` + `Imple`)**: `PaketFoto`, `KonsepFoto`, `Pelanggan`, dan `Jadwal` (dengan `PreparedStatement`, `try-with-resources`, transaksi JDBC, pengecekan overlap, dan `FOR UPDATE`).
 
 > **Catatan Kejujuran Teknis**:
-> 1. Lingkungan pembuatan project ini tidak memiliki `javac`/JDK, MySQL server, maupun Apache NetBeans. Karena itu file `.java` di tahap ini **belum dikompilasi/diuji terhadap MySQL hidup** di sini dan perlu Anda compile/jalankan di NetBeans 31 + XAMPP lokal.
-> 2. Saya **tidak membuat file `.form` palsu** karena metadata XML `.form` NetBeans GUI Builder dihasilkan dan dikelola langsung oleh Matisse/NetBeans Form Editor agar tidak rusak saat dibuka di tab **Design**. Untuk setiap form pada Tahap 4–5, buat form kosong melalui NetBeans GUI Builder (`New -> JFrame Form / JPanel Form`), lalu letakkan logika event dan helper di method terpisah.
+> 1. Lingkungan pembuatan project ini tidak memiliki `javac`/JDK, MySQL server, maupun Apache NetBeans. Karena itu seluruh file `.java` **belum dikompilasi/diuji terhadap MySQL hidup** di sini dan perlu Anda compile/jalankan di NetBeans 31 + XAMPP lokal.
+> 2. Saya **tidak membuat file `.form` palsu** karena metadata XML `.form` NetBeans GUI Builder dihasilkan dan dikelola langsung oleh Matisse/NetBeans Form Editor agar tidak rusak saat dibuka di tab **Design**.
 
 ## Struktur Folder
 ```text
 FotoStudio/
+├── assets/
+│   └── demo/                  # 12 gambar placeholder data demonstrasi (ikut GitHub)
 ├── src/
 │   ├── Entity/                # 13 POJO Entity + Enum status (sesuai tabel MySQL)
-│   ├── Interface/             # Kontrak operasi layanan/DAO (Tahap 3+)
-│   ├── Imple/                 # Implementasi JDBC & transaksi (Tahap 3+)
+│   ├── Interface/             # Kontrak DAO (PaketFoto, KonsepFoto, Pelanggan, Jadwal)
+│   ├── Imple/                 # Implementasi JDBC & transaksi
 │   ├── Koneksi/               # Koneksi.java (JDBC + config.properties)
 │   └── fotostudio/
-│       ├── Main.java          # Entry point Swing + uji koneksi awal
+│       ├── Main.java          # Entry point Swing + cek koneksi awal
 │       ├── PasswordUtil.java  # PBKDF2WithHmacSHA256 hash & verify
-│       ├── halaman/           # Form GUI pelanggan & admin (Tahap 4–5)
-│       └── komponen/          # Komponen Swing reusable (Tahap 3)
+│       ├── halaman/           # Form GUI pelanggan & admin (tahap berikutnya)
+│       └── komponen/          # Komponen Swing reusable
 ├── database/
 │   └── fotostudio_db.sql      # Schema lengkap + data demonstrasi
-├── uploads/
+├── uploads/                   # File upload runtime pengguna (diabaikan .gitignore)
 │   ├── galeri/
 │   ├── pembayaran/
 │   └── konsep/
-├── backups/
+├── backups/                   # File backup SQL runtime (diabaikan .gitignore)
 ├── config.properties.example
+├── .gitignore
 └── README.md
 ```
 
@@ -50,12 +53,12 @@ FotoStudio/
 4. Anda juga dapat menimpa konfigurasi menggunakan environment variable: `FOTOSTUDIO_DB_HOST`, `FOTOSTUDIO_DB_PORT`, `FOTOSTUDIO_DB_NAME`, `FOTOSTUDIO_DB_USER`, `FOTOSTUDIO_DB_PASSWORD`, `FOTOSTUDIO_DB_USE_SSL`, `FOTOSTUDIO_DB_ALLOW_PUBLIC_KEY`.
 
 ### 3. Gambar Placeholder Data Demonstrasi
-12 file gambar placeholder yang cocok dengan path di `database/fotostudio_db.sql` telah dibuat di `uploads/galeri/`, `uploads/konsep/`, dan `uploads/pembayaran/`. Karena isi `uploads/` masuk daftar `.gitignore`, gambar lokal tersebut tidak ikut ter-push ke GitHub—Anda dapat menggantinya dengan foto studio asli kapan saja.
+12 file gambar placeholder yang cocok dengan path di `database/fotostudio_db.sql` disimpan di `FotoStudio/assets/demo/` agar dapat ikut disimpan di repository GitHub. Folder `uploads/` tetap khusus untuk file unggahan runtime pelanggan/admin.
 
 ### 4. Buka Project di Apache NetBeans IDE 31
 1. Buka NetBeans 31 → **File → New Project → Java with Ant → Java Application** (atau *Java Project with Existing Sources*).
 2. Beri nama project `FotoStudio`, arahkan lokasi ke folder `FotoStudio/`, dan pastikan **Source Package Folders** menunjuk ke `FotoStudio/src`.
-3. Pilih JDK **25** pada *Project Properties → Libraries → Java Platform*.
+3. Pilih **JDK 21** (atau JDK lebih baru yang kompatibel) pada *Project Properties → Libraries → Java Platform*.
 4. Tambahkan dependency **MySQL Connector/J** (`mysql-connector-j-9.x.x.jar`) melalui klik kanan **Libraries → Add JAR/Folder**.
 5. Pastikan **Main Class** di *Project Properties → Run* adalah `fotostudio.Main`.
 6. Klik **Run Project (F6)** untuk memverifikasi koneksi database berhasil.

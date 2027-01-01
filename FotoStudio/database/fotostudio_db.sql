@@ -361,7 +361,7 @@ INSERT INTO `paket_foto` (`nama_paket`, `harga`, `durasi_menit`, `maks_orang`, `
   2,
   '1 jam sesi foto; 1 pilihan background; 10 foto edit warna; Semua file softcopy JPG',
   'Cocok untuk foto profil, potret solo, atau pasangan yang menginginkan hasil bersih dan minimalis.',
-  'uploads/galeri/paket-basic.jpg',
+  'assets/demo/paket-basic.jpg',
   1
 ),
 (
@@ -371,7 +371,7 @@ INSERT INTO `paket_foto` (`nama_paket`, `harga`, `durasi_menit`, `maks_orang`, `
   5,
   '1 jam sesi foto; 2 pilihan background; 20 foto edit profesional; 2 cetak ukuran 10R; Semua file softcopy JPG',
   'Pilihan ideal untuk wisuda, keluarga kecil, atau grup sahabat dengan variasi konsep.',
-  'uploads/galeri/paket-standard.jpg',
+  'assets/demo/paket-standard.jpg',
   1
 ),
 (
@@ -381,23 +381,23 @@ INSERT INTO `paket_foto` (`nama_paket`, `harga`, `durasi_menit`, `maks_orang`, `
   8,
   '1 jam sesi foto; Semua background tersedia; 35 foto retouch & color grading; 4 cetak 10R + 1 frame eksklusif; Prioritas editing; Semua file softcopy',
   'Pengalaman studio lengkap untuk keluarga besar, pre-wedding indoor, atau kebutuhan katalog brand.',
-  'uploads/galeri/paket-premium.jpg',
+  'assets/demo/paket-premium.jpg',
   1
 );
 
 -- Konsep / Background Foto Awal
 INSERT INTO `konsep_foto` (`nama_konsep`, `deskripsi`, `gambar_path`, `is_active`) VALUES
-('Soft Cream Minimalist', 'Nuansa krem hangat dengan pencahayaan lembut yang memberikan kesan tenang dan elegan.', 'uploads/konsep/soft-cream.jpg', 1),
-('Dusty Rose Editorial', 'Latar dusty pink artistik cocok untuk potret personal, wisuda, dan konten fashion.', 'uploads/konsep/dusty-rose.jpg', 1),
-('Classic Dark Moody', 'Latar gelap dramatis dengan sorotan directional light untuk karakter yang kuat dan mewah.', 'uploads/konsep/dark-moody.jpg', 1),
-('Clean White Studio', 'Background putih bersih multifungsi untuk katalog produk, keluarga, maupun pasfoto modern.', 'uploads/konsep/clean-white.jpg', 1);
+('Soft Cream Minimalist', 'Nuansa krem hangat dengan pencahayaan lembut yang memberikan kesan tenang dan elegan.', 'assets/demo/soft-cream.jpg', 1),
+('Dusty Rose Editorial', 'Latar dusty pink artistik cocok untuk potret personal, wisuda, dan konten fashion.', 'assets/demo/dusty-rose.jpg', 1),
+('Classic Dark Moody', 'Latar gelap dramatis dengan sorotan directional light untuk karakter yang kuat dan mewah.', 'assets/demo/dark-moody.jpg', 1),
+('Clean White Studio', 'Background putih bersih multifungsi untuk katalog produk, keluarga, maupun pasfoto modern.', 'assets/demo/clean-white.jpg', 1);
 
--- Galeri Demonstrasi (Letakkan file gambar sesuai path di folder uploads/galeri/)
+-- Galeri Demonstrasi (menggunakan placeholder di assets/demo/)
 INSERT INTO `galeri` (`judul`, `kategori`, `deskripsi`, `gambar_path`, `id_paket`, `id_konsep`) VALUES
-('Potret Elegan Cream', 'Potret', 'Hasil sesi solo dengan nuansa Soft Cream Minimalist.', 'uploads/galeri/contoh-potret-1.jpg', 1, 1),
-('Momen Wisuda Hangat', 'Wisuda', 'Dokumentasi kelulusan bersama keluarga kecil.', 'uploads/galeri/contoh-wisuda-1.jpg', 2, 2),
-('Editorial Dusty Rose', 'Editorial', 'Sesi konsep fashion dengan pencahayaan halus.', 'uploads/galeri/contoh-editorial-1.jpg', 3, 2),
-('Keluarga Harmonis', 'Keluarga', 'Potret keluarga dengan latar putih bersih.', 'uploads/galeri/contoh-keluarga-1.jpg', 3, 4);
+('Potret Elegan Cream', 'Potret', 'Hasil sesi solo dengan nuansa Soft Cream Minimalist.', 'assets/demo/contoh-potret-1.jpg', 1, 1),
+('Momen Wisuda Hangat', 'Wisuda', 'Dokumentasi kelulusan bersama keluarga kecil.', 'assets/demo/contoh-wisuda-1.jpg', 2, 2),
+('Editorial Dusty Rose', 'Editorial', 'Sesi konsep fashion dengan pencahayaan halus.', 'assets/demo/contoh-editorial-1.jpg', 3, 2),
+('Keluarga Harmonis', 'Keluarga', 'Potret keluarga dengan latar putih bersih.', 'assets/demo/contoh-keluarga-1.jpg', 3, 4);
 
 -- Pelanggan Demonstrasi
 INSERT INTO `pelanggan` (`nama_lengkap`, `no_hp`, `email`, `catatan`) VALUES
@@ -437,7 +437,7 @@ INSERT INTO `pembayaran` (
 ) VALUES
 (
   1, 'DP', 'TRANSFER_BANK',
-  135000.00, 'uploads/pembayaran/demo-bukti-fs-2027-0001.png', 'DISETUJUI',
+  135000.00, 'assets/demo/demo-bukti-fs-2027-0001.png', 'DISETUJUI',
   1, NOW()
 );
 
