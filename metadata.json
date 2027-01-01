@@ -1,0 +1,6 @@
+{
+  "name": "FotoStudio",
+  "description": "Aplikasi desktop pemesanan jasa fotografi studio berbasis Java Swing, JDBC, dan MySQL untuk Apache NetBeans IDE 31.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

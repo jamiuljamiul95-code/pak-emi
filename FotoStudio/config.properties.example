@@ -1,0 +1,13 @@
+# Salin file ini menjadi "config.properties" di root folder project FotoStudio
+# Jangan commit file "config.properties" yang berisi password asli ke Git.
+
+db.host=127.0.0.1
+db.port=3306
+db.name=fotostudio_db
+db.user=root
+db.password=
+db.timezone=Asia/Jakarta
+
+# Lokasi folder penyimpanan file lokal relatif terhadap root project
+storage.uploads.dir=uploads
+storage.backups.dir=backups
