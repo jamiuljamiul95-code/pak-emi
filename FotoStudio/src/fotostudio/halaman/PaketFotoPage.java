@@ -17,6 +17,7 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.Rectangle;
 import java.awt.event.ComponentAdapter;
@@ -34,10 +35,13 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.JTextPane;
 import javax.swing.Scrollable;
-import javax.swing.SwingConstants;
 import javax.swing.SwingWorker;
 import javax.swing.border.EmptyBorder;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.StyleConstants;
+import javax.swing.text.StyledDocument;
 
 /**
  * Halaman Daftar Paket Foto utama untuk pelanggan dengan desain <b>Modern Elegant</b>.
@@ -51,6 +55,7 @@ public class PaketFotoPage extends JFrame {
     private final PaketFotoInterface paketDao;
     private final Consumer<PaketFoto> bookingNavigator;
 
+    private final JPanel header;
     private final JPanel headerActions;
     private final JLabel lblStatus;
     private final RoundedButton btnRefresh;
@@ -58,6 +63,14 @@ public class PaketFotoPage extends JFrame {
     private final RoundedButton btnCekBooking;
     private final RoundedButton btnAdmin;
 
+    private final JPanel heroCard;
+    private final JLabel lblEyebrow;
+    private final JTextArea txtTitle;
+    private final JTextArea txtSubtitle;
+    private final JPanel heroRight;
+    private final RoundedButton btnHeroGaleri;
+    private final JPanel footer;
+    private final JTextPane footerText;
     private final JPanel bottomNavBar;
     private final ScrollableContentPanel contentPanel;
     private final JPanel gridContainer;
@@ -81,7 +94,7 @@ public class PaketFotoPage extends JFrame {
 
         setTitle("FotoStudio — Daftar Paket Foto");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setMinimumSize(new Dimension(560, 560));
+        setMinimumSize(new Dimension(360, 520));
         setSize(1160, 760);
         setLocationRelativeTo(null);
 
@@ -90,7 +103,7 @@ public class PaketFotoPage extends JFrame {
         setContentPane(root);
 
         // === 1. Header Navigasi Charcoal Elegan ===
-        JPanel header = new JPanel(new BorderLayout(16, 8));
+        header = new JPanel(new BorderLayout(12, 6));
         header.setBackground(StudioTheme.COLOR_CHARCOAL);
         header.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.COLOR_CHARCOAL_BORDER),
@@ -139,19 +152,19 @@ public class PaketFotoPage extends JFrame {
         contentPanel.setBorder(new EmptyBorder(24, 28, 30, 28));
 
         // Kartu Intro / Hero Studio Fotografi Minimalis
-        JPanel heroCard = StudioTheme.createCardPanel(new BorderLayout(20, 12), new Insets(22, 24, 22, 24));
+        heroCard = StudioTheme.createCardPanel(new BorderLayout(20, 10), new Insets(22, 24, 22, 24));
 
         JPanel heroTextStack = new JPanel();
         heroTextStack.setOpaque(false);
         heroTextStack.setLayout(new BoxLayout(heroTextStack, BoxLayout.Y_AXIS));
 
-        JLabel lblEyebrow = new JLabel("STUDIO FOTOGRAFI PROFESIONAL");
+        lblEyebrow = new JLabel("STUDIO FOTOGRAFI PROFESIONAL");
         lblEyebrow.setFont(StudioTheme.fontBodyBold(11));
         lblEyebrow.setForeground(StudioTheme.COLOR_DUSTY_PINK_DARK);
         lblEyebrow.setAlignmentX(LEFT_ALIGNMENT);
 
-        JTextArea txtTitle = createWrappedArea("Pilihan Paket Fotografi", StudioTheme.fontDisplay(28), StudioTheme.COLOR_TEXT_DARK);
-        JTextArea txtSubtitle = createWrappedArea(
+        txtTitle = createWrappedArea("Pilihan Paket Fotografi", StudioTheme.fontDisplay(28), StudioTheme.COLOR_TEXT_DARK);
+        txtSubtitle = createWrappedArea(
                 "Pilih paket pemotretan sesuai kebutuhan sesi Anda. Harga, durasi, kapasitas, dan fasilitas "
                         + "terjamin transparan langsung dari katalog aktif FotoStudio.",
                 StudioTheme.fontBody(14),
@@ -165,9 +178,9 @@ public class PaketFotoPage extends JFrame {
         heroTextStack.add(txtSubtitle);
         heroCard.add(heroTextStack, BorderLayout.CENTER);
 
-        JPanel heroRight = new JPanel(new WrapLayout(FlowLayout.RIGHT, 8, 6));
+        heroRight = new JPanel(new WrapLayout(FlowLayout.RIGHT, 8, 4));
         heroRight.setOpaque(false);
-        RoundedButton btnHeroGaleri = StudioTheme.createSecondaryButton("Lihat Galeri Studio");
+        btnHeroGaleri = StudioTheme.createSecondaryButton("Lihat Galeri Studio");
         btnHeroGaleri.setPreferredSize(new Dimension(154, 38));
         btnHeroGaleri.addActionListener(e -> bukaGaleri());
         heroRight.add(btnHeroGaleri);
@@ -179,14 +192,16 @@ public class PaketFotoPage extends JFrame {
         JPanel catalogWrap = new JPanel(new BorderLayout(0, 14));
         catalogWrap.setOpaque(false);
 
-        JPanel sectionBar = new JPanel(new WrapLayout(FlowLayout.LEFT, 10, 4));
+        JPanel sectionBar = new JPanel(new BorderLayout(0, 4));
         sectionBar.setOpaque(false);
-        sectionBar.add(StudioTheme.createSectionTitle("Daftar Paket Aktif"));
+        sectionBar.add(StudioTheme.createSectionTitle("Daftar Paket Aktif"), BorderLayout.NORTH);
 
-        JLabel lblCatalogHint = new JLabel("•  Klik Lihat Detail atau Booking untuk melanjutkan reservasi");
-        lblCatalogHint.setFont(StudioTheme.fontSmall(12));
-        lblCatalogHint.setForeground(StudioTheme.COLOR_TEXT_MUTED);
-        sectionBar.add(lblCatalogHint);
+        JTextArea txtCatalogHint = createWrappedArea(
+                "Klik Lihat Detail atau Booking untuk melanjutkan reservasi",
+                StudioTheme.fontSmall(12),
+                StudioTheme.COLOR_TEXT_MUTED
+        );
+        sectionBar.add(txtCatalogHint, BorderLayout.CENTER);
         catalogWrap.add(sectionBar, BorderLayout.NORTH);
 
         gridContainer = new JPanel(new GridBagLayout());
@@ -207,32 +222,41 @@ public class PaketFotoPage extends JFrame {
         southContainer.setLayout(new BoxLayout(southContainer, BoxLayout.Y_AXIS));
         southContainer.setOpaque(false);
 
-        JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 8));
+        footer = new JPanel(new BorderLayout());
         footer.setBackground(StudioTheme.COLOR_CREAM);
-        footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.COLOR_BORDER));
-        JLabel footerText = new JLabel("FotoStudio  •  Menampilkan hanya paket foto berstatus aktif");
-        footerText.setFont(StudioTheme.fontSmall(12));
-        footerText.setForeground(StudioTheme.COLOR_TEXT_MUTED);
-        footer.add(footerText);
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.COLOR_BORDER),
+                new EmptyBorder(8, 16, 8, 16)
+        ));
+        footerText = createCenteredWrappedPane(
+                "FotoStudio  •  Menampilkan hanya paket foto berstatus aktif",
+                StudioTheme.fontSmall(12),
+                StudioTheme.COLOR_TEXT_MUTED
+        );
+        footer.add(footerText, BorderLayout.CENTER);
 
-        bottomNavBar = new JPanel(new WrapLayout(FlowLayout.CENTER, 8, 6));
+        // Grid 2 kolom x 2 baris agar keempat tombol seimbang pada mode COMPACT
+        bottomNavBar = new JPanel(new GridLayout(2, 2, 8, 6));
         bottomNavBar.setBackground(StudioTheme.COLOR_CHARCOAL);
-        bottomNavBar.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.COLOR_CHARCOAL_BORDER));
+        bottomNavBar.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.COLOR_CHARCOAL_BORDER),
+                new EmptyBorder(8, 12, 8, 12)
+        ));
 
         RoundedButton bnPaket = StudioTheme.createAccentButton("Paket");
-        bnPaket.setPreferredSize(new Dimension(92, 34));
+        bnPaket.setPreferredSize(new Dimension(100, 34));
         bnPaket.addActionListener(e -> scrollPane.getVerticalScrollBar().setValue(0));
 
-        RoundedButton bnGaleri = createHeaderDarkButton("Galeri", 92);
-        bnGaleri.setPreferredSize(new Dimension(92, 34));
+        RoundedButton bnGaleri = createHeaderDarkButton("Galeri", 100);
+        bnGaleri.setPreferredSize(new Dimension(100, 34));
         bnGaleri.addActionListener(e -> bukaGaleri());
 
-        RoundedButton bnCek = createHeaderDarkButton("Cek Booking", 116);
-        bnCek.setPreferredSize(new Dimension(116, 34));
+        RoundedButton bnCek = createHeaderDarkButton("Cek Booking", 100);
+        bnCek.setPreferredSize(new Dimension(100, 34));
         bnCek.addActionListener(e -> bukaCekBooking());
 
-        RoundedButton bnAdmin = createHeaderDarkButton("Admin", 86);
-        bnAdmin.setPreferredSize(new Dimension(86, 34));
+        RoundedButton bnAdmin = createHeaderDarkButton("Admin", 100);
+        bnAdmin.setPreferredSize(new Dimension(100, 34));
         bnAdmin.addActionListener(e -> bukaLoginAdmin());
 
         bottomNavBar.add(bnPaket);
@@ -319,10 +343,39 @@ public class PaketFotoPage extends JFrame {
         btnAdmin.setVisible(!compact);
         bottomNavBar.setVisible(compact);
 
-        int horizPad = compact ? 16 : (mode == LayoutMode.MEDIUM ? 22 : 28);
-        contentPanel.setBorder(new EmptyBorder(20, horizPad, 26, horizPad));
+        // Header lebih ringkas pada layar sempit
+        header.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.COLOR_CHARCOAL_BORDER),
+                compact ? new EmptyBorder(10, 14, 10, 14) : new EmptyBorder(14, 24, 14, 24)
+        ));
+        btnRefresh.setPreferredSize(compact ? new Dimension(94, 32) : new Dimension(108, 36));
 
+        // Hero ringkas di mode COMPACT, tetap lega di MEDIUM & LARGE
+        heroCard.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(StudioTheme.COLOR_BORDER, 1, true),
+                compact ? new EmptyBorder(12, 14, 12, 14) : new EmptyBorder(22, 24, 22, 24)
+        ));
+        lblEyebrow.setFont(StudioTheme.fontBodyBold(compact ? 10 : 11));
+        txtTitle.setFont(StudioTheme.fontDisplay(compact ? 21 : 28));
+        txtSubtitle.setFont(StudioTheme.fontBody(compact ? 12 : 14));
+        heroRight.setLayout(new WrapLayout(compact ? FlowLayout.LEFT : FlowLayout.RIGHT, 6, 2));
+        btnHeroGaleri.setPreferredSize(compact ? new Dimension(148, 32) : new Dimension(154, 38));
+
+        // Footer lebih tipis di mode COMPACT tanpa menghilangkan teks
+        footer.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.COLOR_BORDER),
+                compact ? new EmptyBorder(4, 10, 4, 10) : new EmptyBorder(8, 16, 8, 16)
+        ));
+        footerText.setFont(StudioTheme.fontSmall(compact ? 11 : 12));
+
+        int horizPad = compact ? 14 : (mode == LayoutMode.MEDIUM ? 22 : 28);
+        int vertGap = compact ? 14 : 22;
+        ((BorderLayout) contentPanel.getLayout()).setVgap(vertGap);
+        contentPanel.setBorder(new EmptyBorder(compact ? 14 : 24, horizPad, compact ? 18 : 30, horizPad));
+
+        header.revalidate();
         headerActions.revalidate();
+        heroCard.revalidate();
         contentPanel.revalidate();
         bottomNavBar.getParent().revalidate();
         repaint();
@@ -403,22 +456,21 @@ public class PaketFotoPage extends JFrame {
 
     private void renderMessageState(String heading, String message) {
         gridContainer.removeAll();
-        JPanel box = StudioTheme.createCardPanel(null, new Insets(38, 32, 38, 32));
+        JPanel box = StudioTheme.createCardPanel(null, new Insets(28, 20, 28, 20));
         box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
 
-        JLabel lblHeading = new JLabel(heading, SwingConstants.CENTER);
-        lblHeading.setFont(StudioTheme.fontHeading(22));
-        lblHeading.setForeground(StudioTheme.COLOR_TEXT_DARK);
+        JTextPane lblHeading = createCenteredWrappedPane(
+                heading,
+                StudioTheme.fontHeading(20),
+                StudioTheme.COLOR_TEXT_DARK
+        );
         lblHeading.setAlignmentX(CENTER_ALIGNMENT);
 
-        JLabel lblMsg = new JLabel(
-                "<html><div style='text-align:center; width:400px;'>"
-                        + CardPaket.escapeHtml(message).replace("\n", "<br>")
-                        + "</div></html>",
-                SwingConstants.CENTER
+        JTextPane lblMsg = createCenteredWrappedPane(
+                message,
+                StudioTheme.fontBody(13),
+                StudioTheme.COLOR_TEXT_MUTED
         );
-        lblMsg.setFont(StudioTheme.fontBody(13));
-        lblMsg.setForeground(StudioTheme.COLOR_TEXT_MUTED);
         lblMsg.setAlignmentX(CENTER_ALIGNMENT);
 
         box.add(lblHeading);
@@ -445,7 +497,7 @@ public class PaketFotoPage extends JFrame {
         }
         JDialog dialog = new JDialog(this, "Detail Paket — " + paket.getNamaPaket(), true);
         dialog.setSize(620, 640);
-        dialog.setMinimumSize(new Dimension(460, 480));
+        dialog.setMinimumSize(new Dimension(340, 440));
         dialog.setLocationRelativeTo(this);
 
         JPanel root = new JPanel(new BorderLayout(0, 16));
@@ -587,8 +639,28 @@ public class PaketFotoPage extends JFrame {
         area.setWrapStyleWord(true);
         area.setBorder(null);
         area.setAlignmentX(LEFT_ALIGNMENT);
+        area.setMinimumSize(new Dimension(10, 10));
         area.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
         return area;
+    }
+
+    private JTextPane createCenteredWrappedPane(String text, Font font, Color color) {
+        JTextPane pane = new JTextPane();
+        pane.putClientProperty(javax.swing.JEditorPane.HONOR_DISPLAY_PROPERTIES, Boolean.TRUE);
+        pane.setText(text != null ? text : "");
+        pane.setFont(font);
+        pane.setForeground(color);
+        pane.setOpaque(false);
+        pane.setEditable(false);
+        pane.setFocusable(false);
+        pane.setBorder(null);
+        pane.setMinimumSize(new Dimension(10, 10));
+        pane.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
+        StyledDocument doc = pane.getStyledDocument();
+        SimpleAttributeSet center = new SimpleAttributeSet();
+        StyleConstants.setAlignment(center, StyleConstants.ALIGN_CENTER);
+        doc.setParagraphAttributes(0, doc.getLength(), center, false);
+        return pane;
     }
 
     /** Panel isi ScrollPane yang selalu mengikuti lebar viewport agar tidak terjadi clipping kanan. */

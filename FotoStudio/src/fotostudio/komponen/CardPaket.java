@@ -203,6 +203,7 @@ public class CardPaket extends JPanel {
         area.setWrapStyleWord(true);
         area.setBorder(null);
         area.setAlignmentX(LEFT_ALIGNMENT);
+        area.setMinimumSize(new Dimension(10, 10));
         area.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
         return area;
     }
