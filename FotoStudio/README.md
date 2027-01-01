@@ -11,11 +11,16 @@ Tahap yang selesai:
   - `PelangganImple.normalizeNoHp()` mendukung awalan `0`, `62`, `+62` serta menghapus spasi, tanda hubung, titik, dan tanda kurung.
   - FK `jadwal.id_booking` diperbarui ke `ON DELETE RESTRICT` pada `database/fotostudio_db.sql` dan tersedia skrip migrasi `database/migrations/2027_01_01_fk_jadwal_booking_restrict.sql`.
   - `BookingInterface` & `BookingImple` (transaksi booking atomik + pembatalan/penolakan/kedaluwarsa yang melepas slot lewat `lepasSlotDariBooking()`).
-  - `BookingPage` (tema *Soft Elegant*, slot 09:00–17:00 langsung dari database, validasi H-1 s.d. H+30 & kapasitas, dialog konfirmasi kode booking), terhubung dari tombol Booking pada `PaketFotoPage`.
+  - `BookingPage` (tema *Soft Elegant*, slot 09:00–17:00 langsung dari database, validasi H-1 s.d. H+30 & kapasitas, dialog konfirmasi kode booking).
+- **Tahap 5 — Penyempurnaan Booking & Pembayaran DP**:
+  - Retry deadlock otomatis di `BookingImple.buatBooking()` (SQLState `40001` / error code `1213`, maks. 3 percobaan, koneksi baru, backoff bertahap, pesan aman `"Slot baru saja dipesan, silakan pilih jam lain."`).
+  - Sistem kedaluwarsa otomatis idempotent (`prosesBookingKedaluwarsa()`, zona waktu `Asia/Makassar` WITA) dijalankan saat startup `Main.java`, sebelum memuat slot jadwal, dan sebelum menyimpan booking baru; tidak menyentuh `MENUNGGU_VERIFIKASI` / pembayaran terverifikasi / dibatalkan.
+  - Dialog konfirmasi saat nomor HP sudah terdaftar atas nama berbeda (tanpa mengubah data lama secara otomatis).
+  - `PembayaranInterface`, `PembayaranImple`, dan `PembayaranPage` (Transfer Bank & QRIS Simulasi, validasi bukti JPG/JPEG/PNG/PDF maks. 5 MB + cek magic bytes + nama file UUID ke `uploads/pembayaran/`, hanya ubah `status_pembayaran` ke `MENUNGGU_VERIFIKASI`).
 
 > **Catatan Kejujuran Teknis**:
 > 1. Lingkungan pembuatan project ini tidak memiliki `javac`/JDK, MySQL server, maupun Apache NetBeans. Karena itu seluruh file `.java` **belum dikompilasi/diuji terhadap MySQL hidup** di sini dan perlu Anda compile/jalankan di NetBeans 31 + XAMPP lokal.
-> 2. Saya **tidak membuat file `.form` palsu**. `PaketFotoPage`, `BookingPage`, dan `CardPaket` saat ini ditulis secara programatik (tanpa metadata XML `.form`), sehingga **belum dapat diedit langsung melalui tab Design (GUI Builder) NetBeans** sampai dibuat ulang sebagai *JFrame Form / JPanel Form* di dalam NetBeans.
+> 2. Saya **tidak membuat file `.form` palsu**. `PaketFotoPage`, `BookingPage`, `PembayaranPage`, dan `CardPaket` saat ini ditulis secara programatik (tanpa metadata XML `.form`), sehingga **belum dapat diedit langsung melalui tab Design (GUI Builder) NetBeans** sampai dibuat ulang sebagai *JFrame Form / JPanel Form* di dalam NetBeans.
 
 ## Struktur Folder
 ```text
@@ -24,13 +29,13 @@ FotoStudio/
 │   └── demo/                  # 12 gambar placeholder data demonstrasi (ikut GitHub)
 ├── src/
 │   ├── Entity/                # 13 POJO Entity + Enum status (sesuai tabel MySQL)
-│   ├── Interface/             # Kontrak DAO (PaketFoto, KonsepFoto, Pelanggan, Jadwal, Booking)
+│   ├── Interface/             # Kontrak DAO (PaketFoto, KonsepFoto, Pelanggan, Jadwal, Booking, Pembayaran)
 │   ├── Imple/                 # Implementasi JDBC & transaksi
-│   ├── Koneksi/               # Koneksi.java (JDBC + config.properties)
+│   ├── Koneksi/               # Koneksi.java (JDBC + config.properties + APP_ZONE Asia/Makassar)
 │   └── fotostudio/
-│       ├── Main.java          # Entry point Swing -> cek DB -> buka PaketFotoPage
+│       ├── Main.java          # Entry point Swing -> cek DB -> expiry -> PaketFotoPage
 │       ├── PasswordUtil.java  # PBKDF2WithHmacSHA256 hash & verify
-│       ├── halaman/           # PaketFotoPage.java, BookingPage.java (programatik, belum ada .form)
+│       ├── halaman/           # PaketFotoPage, BookingPage, PembayaranPage (programatik, belum ada .form)
 │       └── komponen/          # CardPaket.java (Soft Elegant reusable card)
 ├── database/
 │   ├── fotostudio_db.sql      # Schema lengkap + data demonstrasi

@@ -18,6 +18,7 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.SQLIntegrityConstraintViolationException;
 import java.sql.Statement;
 import java.sql.Time;
 import java.sql.Timestamp;
@@ -33,13 +34,25 @@ import java.util.Optional;
 
 /**
  * Implementasi JDBC untuk operasi tabel {@code booking}.
- * Menjalankan pembuatan booking serta pembatalan/penolakan/kedaluwarsa
- * secara atomik dalam satu transaksi JDBC agar booking dan jadwal selalu sinkron.
+ *
+ * <p>Fitur Tahap 5:
+ * <ul>
+ *   <li>Deteksi & retry deadlock otomatis (SQLState {@code 40001} / error code {@code 1213}) maksimal 3 kali
+ *       dengan koneksi transaksi JDBC baru dan jeda bertahap.</li>
+ *   <li>Mekanisme kedaluwarsa booking otomatis yang idempotent dengan zona waktu {@code Asia/Makassar}.</li>
+ *   <li>Perlindungan konfirmasi saat nomor HP sudah terdaftar atas nama berbeda.</li>
+ * </ul>
  */
 public class BookingImple implements BookingInterface {
 
     public static final int MIN_HARI_BOOKING = 1;
     public static final int MAX_HARI_BOOKING = 30;
+    public static final int MAX_DEADLOCK_RETRIES = 3;
+    public static final String MSG_SLOT_CONFLICT = "Slot baru saja dipesan, silakan pilih jam lain.";
+
+    private static final String DEADLOCK_SQL_STATE = "40001";
+    private static final int MYSQL_DEADLOCK_ERROR_CODE = 1213;
+    private static final long BASE_RETRY_DELAY_MS = 120L;
 
     private static final LocalTime DEFAULT_JAM_BUKA = LocalTime.of(9, 0);
     private static final LocalTime DEFAULT_JAM_TUTUP = LocalTime.of(17, 0);
@@ -73,6 +86,64 @@ public class BookingImple implements BookingInterface {
     }
 
     @Override
+    public Optional<Pelanggan> cekPelangganTerdaftar(String noHp) throws SQLException {
+        return pelangganDao.findByNoHp(noHp);
+    }
+
+    @Override
+    public int prosesBookingKedaluwarsa() throws SQLException {
+        LocalDateTime sekarangWita = LocalDateTime.now(Koneksi.APP_ZONE);
+        try (Connection conn = Koneksi.getConnection()) {
+            boolean previousAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+            try {
+                // Ambil hanya booking aktif yang BELUM_DIBAYAR dan melewati batas_waktu_bayar.
+                // Status MENUNGGU_VERIFIKASI, DP_TERVERIFIKASI, LUNAS, DIBATALKAN, DITOLAK, SELESAI tidak disentuh.
+                String selectSql = "SELECT id_booking FROM booking "
+                        + "WHERE status_booking IN ('MENUNGGU_KONFIRMASI', 'DITERIMA') "
+                        + "AND status_pembayaran = 'BELUM_DIBAYAR' "
+                        + "AND batas_waktu_bayar <= ? "
+                        + "FOR UPDATE";
+                List<Integer> expiredIds = new ArrayList<>();
+                try (PreparedStatement ps = conn.prepareStatement(selectSql)) {
+                    ps.setTimestamp(1, Timestamp.valueOf(sekarangWita));
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            expiredIds.add(rs.getInt("id_booking"));
+                        }
+                    }
+                }
+
+                int totalUpdated = 0;
+                String updateSql = "UPDATE booking SET status_booking = 'KEDALUWARSA' "
+                        + "WHERE id_booking = ? "
+                        + "AND status_booking IN ('MENUNGGU_KONFIRMASI', 'DITERIMA') "
+                        + "AND status_pembayaran = 'BELUM_DIBAYAR'";
+
+                for (int idBooking : expiredIds) {
+                    int affected;
+                    try (PreparedStatement psUpdate = conn.prepareStatement(updateSql)) {
+                        psUpdate.setInt(1, idBooking);
+                        affected = psUpdate.executeUpdate();
+                    }
+                    if (affected > 0) {
+                        jadwalDao.lepasSlotDariBooking(conn, idBooking);
+                        totalUpdated++;
+                    }
+                }
+
+                conn.commit();
+                return totalUpdated;
+            } catch (RuntimeException | SQLException ex) {
+                Koneksi.rollbackQuietly(conn);
+                throw ex;
+            } finally {
+                conn.setAutoCommit(previousAutoCommit);
+            }
+        }
+    }
+
+    @Override
     public Booking buatBooking(BookingRequest request) throws SQLException {
         validateRequestDasar(request);
 
@@ -85,18 +156,51 @@ public class BookingImple implements BookingInterface {
         LocalDate tanggal = request.getTanggalPemotretan();
         validateTanggalBooking(tanggal);
 
+        // Bersihkan dulu booking BELUM_DIBAYAR yang sudah kedaluwarsa sebelum transaksi booking baru
+        prosesBookingKedaluwarsa();
+
+        for (int attempt = 1; attempt <= MAX_DEADLOCK_RETRIES; attempt++) {
+            try {
+                return buatBookingSekaliTransaksi(request, normalizedPhone, namaPelanggan, tanggal);
+            } catch (SQLException ex) {
+                if (isDeadlockException(ex)) {
+                    if (attempt < MAX_DEADLOCK_RETRIES) {
+                        sleepBackoff(attempt);
+                        continue;
+                    }
+                    throw new SQLException(MSG_SLOT_CONFLICT);
+                }
+                if (isSlotConflictException(ex)) {
+                    throw new SQLException(MSG_SLOT_CONFLICT);
+                }
+                throw ex;
+            }
+        }
+        throw new SQLException(MSG_SLOT_CONFLICT);
+    }
+
+    private Booking buatBookingSekaliTransaksi(BookingRequest request, String normalizedPhone,
+                                               String namaPelanggan, LocalDate tanggal) throws SQLException {
+        // Setiap percobaan membuka koneksi JDBC baru dan menutupnya otomatis lewat try-with-resources.
         try (Connection conn = Koneksi.getConnection()) {
             boolean previousAutoCommit = conn.getAutoCommit();
             conn.setAutoCommit(false);
             try {
-                // Baca konfigurasi studio dari tabel pengaturan di dalam transaksi
                 BigDecimalHolder config = loadPengaturan(conn);
 
-                // 1-4. Normalisasi HP, cari pelanggan, atau buat pelanggan baru bila belum terdaftar
+                // 1-4. Cari pelanggan ter-normalisasi atau buat pelanggan baru bila belum terdaftar.
                 Pelanggan pelanggan;
                 Optional<Pelanggan> existingOpt = pelangganDao.findByNoHpForUpdate(conn, normalizedPhone);
                 if (existingOpt.isPresent()) {
                     pelanggan = existingOpt.get();
+                    boolean sameName = pelanggan.getNamaLengkap() != null
+                            && pelanggan.getNamaLengkap().trim().equalsIgnoreCase(namaPelanggan);
+                    if (!sameName && !request.isKonfirmasiGunakanDataLama()) {
+                        throw new IllegalStateException(
+                                "Nomor HP ini sudah terdaftar atas nama " + pelanggan.getNamaLengkap()
+                                + ". Apakah Anda ingin menggunakan data pelanggan tersebut?"
+                        );
+                    }
                 } else {
                     Pelanggan baru = new Pelanggan();
                     baru.setNamaLengkap(namaPelanggan);
@@ -106,13 +210,13 @@ public class BookingImple implements BookingInterface {
 
                 // 5. Validasi paket foto masih aktif
                 PaketFoto paket = findActivePaket(conn, request.getIdPaket())
-                        .orElseThrow(() -> new SQLException("Paket foto yang dipilih tidak ditemukan atau sedang nonaktif."));
+                        .orElseThrow(() -> new IllegalArgumentException("Paket foto yang dipilih tidak ditemukan atau sedang nonaktif."));
 
-                // 6. Validasi konsep foto (jika dipilih, harus ada dan aktif)
+                // 6. Validasi konsep foto (bila dipilih, harus ada dan aktif)
                 KonsepFoto konsep = null;
                 if (request.getIdKonsep() != null) {
                     konsep = findActiveKonsep(conn, request.getIdKonsep())
-                            .orElseThrow(() -> new SQLException("Konsep foto yang dipilih tidak ditemukan atau sedang nonaktif."));
+                            .orElseThrow(() -> new IllegalArgumentException("Konsep foto yang dipilih tidak ditemukan atau sedang nonaktif."));
                 }
 
                 // 7. Validasi jam operasional dan durasi sesi
@@ -121,7 +225,7 @@ public class BookingImple implements BookingInterface {
                 LocalTime jamSelesai = jamMulai.plusMinutes(durasiMenit);
                 validateJamOperasional(jamMulai, jamSelesai, config);
 
-                // 8. Validasi jumlah orang mengikuti kapasitas paket
+                // 8. Validasi jumlah orang sesuai kapasitas paket
                 if (request.getJumlahOrang() < 1) {
                     throw new IllegalArgumentException("Jumlah orang minimal 1.");
                 }
@@ -132,22 +236,21 @@ public class BookingImple implements BookingInterface {
                     );
                 }
 
-                // Periksa ketersediaan awal dengan row lock sebelum membuat kode booking & insert
+                // Pengecekan ketersediaan awal dengan row lock
                 if (!jadwalDao.isSlotAvailable(conn, tanggal, jamMulai, jamSelesai, 0)) {
-                    throw new SQLException("Slot jadwal " + tanggal + " pukul " + formatJam(jamMulai)
-                            + " - " + formatJam(jamSelesai) + " sudah dipesan atau sedang ditutup.");
+                    throw new SQLException(MSG_SLOT_CONFLICT);
                 }
 
-                // Hitung total, DP wajib, batas waktu bayar, dan kode booking unik
+                // Hitung total, DP wajib, batas waktu bayar (Asia/Makassar), dan kode booking unik
+                LocalDateTime sekarangWita = LocalDateTime.now(Koneksi.APP_ZONE);
                 BigDecimal totalHarga = paket.getHarga().setScale(2, RoundingMode.HALF_UP);
                 BigDecimal nominalDp = totalHarga
                         .multiply(config.getPersentaseDp())
                         .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-                LocalDateTime batasBayar = LocalDateTime.now().plusHours(config.getBatasBayarJam());
-                String kodeBooking = generateKodeBooking(conn, LocalDate.now().getYear());
+                LocalDateTime batasBayar = sekarangWita.plusHours(config.getBatasBayarJam());
+                String kodeBooking = generateKodeBooking(conn, sekarangWita.getYear());
                 String catatan = normalizeOptional(request.getCatatanPelanggan());
 
-                // 10. Simpan booking terlebih dahulu untuk memperoleh id_booking
                 Booking booking = new Booking();
                 booking.setKodeBooking(kodeBooking);
                 booking.setIdPelanggan(pelanggan.getIdPelanggan());
@@ -171,7 +274,7 @@ public class BookingImple implements BookingInterface {
                 int idBooking = insertBookingRow(conn, booking);
                 booking.setIdBooking(idBooking);
 
-                // 9. Reservasi slot jadwal pada transaksi yang sama (gagal = rollback booking & pelanggan baru)
+                // Reservasi slot pada transaksi yang sama (gagal = rollback booking & pelanggan baru)
                 jadwalDao.reservasiSlot(
                         conn,
                         tanggal,
@@ -181,16 +284,60 @@ public class BookingImple implements BookingInterface {
                         "Dipesan oleh " + kodeBooking
                 );
 
-                // 11. Commit hanya jika seluruh proses berhasil
                 conn.commit();
                 return booking;
             } catch (RuntimeException | SQLException ex) {
-                // 12. Rollback jika salah satu langkah gagal
                 Koneksi.rollbackQuietly(conn);
                 throw ex;
             } finally {
-                conn.setAutoCommit(previousAutoCommit);
+                try {
+                    conn.setAutoCommit(previousAutoCommit);
+                } catch (SQLException ignored) {
+                    // Abaikan bila koneksi sudah diputus server saat deadlock
+                }
             }
+        }
+    }
+
+    /**
+     * Mendeteksi exception deadlock database berdasarkan SQLState 40001
+     * atau vendor error code 1213 (MySQL/MariaDB).
+     */
+    public static boolean isDeadlockException(SQLException ex) {
+        SQLException current = ex;
+        while (current != null) {
+            if (DEADLOCK_SQL_STATE.equals(current.getSQLState())
+                    || current.getErrorCode() == MYSQL_DEADLOCK_ERROR_CODE) {
+                return true;
+            }
+            current = current.getNextException();
+        }
+        return false;
+    }
+
+    private boolean isSlotConflictException(SQLException ex) {
+        if (MSG_SLOT_CONFLICT.equals(ex.getMessage())) {
+            return true;
+        }
+        if (ex instanceof SQLIntegrityConstraintViolationException && ex.getErrorCode() == 1062) {
+            return true;
+        }
+        String msg = ex.getMessage();
+        if (msg == null) {
+            return false;
+        }
+        String lower = msg.toLowerCase();
+        return lower.contains("sudah dipesan")
+                || lower.contains("sedang ditutup")
+                || lower.contains("baru saja digunakan")
+                || lower.contains("bertabrakan");
+    }
+
+    private void sleepBackoff(int attempt) {
+        try {
+            Thread.sleep(BASE_RETRY_DELAY_MS * attempt);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
         }
     }
 
@@ -313,7 +460,6 @@ public class BookingImple implements BookingInterface {
                     updated = ps.executeUpdate();
                 }
 
-                // Jika booking dibatalkan, ditolak, atau kedaluwarsa, lepaskan slot jadwal (tanpa menghapus riwayat).
                 if (updated > 0 && isSlotReleasingStatus(statusBaru)) {
                     jadwalDao.lepasSlotDariBooking(conn, idBooking);
                 }
@@ -337,6 +483,7 @@ public class BookingImple implements BookingInterface {
     @Override
     public boolean cekKetersediaanJadwal(LocalDate tanggal, LocalTime jamMulai, LocalTime jamSelesai)
             throws SQLException {
+        prosesBookingKedaluwarsa();
         return jadwalDao.isSlotAvailable(tanggal, jamMulai, jamSelesai);
     }
 
@@ -345,6 +492,9 @@ public class BookingImple implements BookingInterface {
         if (tanggal == null) {
             throw new IllegalArgumentException("Tanggal wajib diisi.");
         }
+        // Bersihkan dulu booking BELUM_DIBAYAR yang melewati batas waktu sebelum menampilkan slot
+        prosesBookingKedaluwarsa();
+
         BigDecimalHolder config;
         List<Jadwal> existingSlots = jadwalDao.findByTanggal(tanggal);
         try (Connection conn = Koneksi.getConnection()) {
@@ -486,7 +636,7 @@ public class BookingImple implements BookingInterface {
                 }
             }
         }
-        throw new SQLException("Gagal mendapatkan ID booking yang baru dibuat.");
+        throw new SQLException("Gagal membuat data booking baru.");
     }
 
     private String generateKodeBooking(Connection conn, int year) throws SQLException {
@@ -568,7 +718,7 @@ public class BookingImple implements BookingInterface {
     }
 
     private void validateTanggalBooking(LocalDate tanggal) {
-        LocalDate hariIni = LocalDate.now();
+        LocalDate hariIni = LocalDate.now(Koneksi.APP_ZONE);
         LocalDate minTanggal = hariIni.plusDays(MIN_HARI_BOOKING);
         LocalDate maxTanggal = hariIni.plusDays(MAX_HARI_BOOKING);
         if (tanggal.isBefore(hariIni)) {

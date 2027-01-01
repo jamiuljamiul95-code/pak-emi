@@ -1,5 +1,6 @@
 package fotostudio;
 
+import Imple.BookingImple;
 import Koneksi.Koneksi;
 import fotostudio.halaman.PaketFotoPage;
 import java.sql.Connection;
@@ -10,8 +11,8 @@ import javax.swing.UIManager;
 
 /**
  * Titik masuk utama (Entry Point) aplikasi desktop FotoStudio.
- * Memverifikasi koneksi database MySQL/MariaDB terlebih dahulu.
- * Jika berhasil, membuka halaman daftar paket foto ({@link PaketFotoPage}).
+ * Memverifikasi koneksi database MySQL/MariaDB terlebih dahulu, menjalankan
+ * pemeriksaan booking kedaluwarsa, lalu membuka halaman daftar paket foto.
  */
 public class Main {
 
@@ -43,6 +44,13 @@ public class Main {
                         JOptionPane.ERROR_MESSAGE
                 );
                 return;
+            }
+
+            // Lepaskan otomatis booking BELUM_DIBAYAR yang sudah melewati batas waktu (Asia/Makassar)
+            try {
+                new BookingImple().prosesBookingKedaluwarsa();
+            } catch (SQLException ex) {
+                System.err.println("Peringatan: gagal memproses booking kedaluwarsa saat startup: " + ex.getMessage());
             }
 
             PaketFotoPage halamanPaket = new PaketFotoPage();

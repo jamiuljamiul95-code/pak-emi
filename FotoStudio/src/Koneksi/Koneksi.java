@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.ZoneId;
 import java.util.Properties;
 
 /**
@@ -16,6 +17,9 @@ import java.util.Properties;
  * agar kredensial database tidak perlu ditulis langsung di source code.
  */
 public final class Koneksi {
+
+    public static final String DEFAULT_TIMEZONE = "Asia/Makassar";
+    public static final ZoneId APP_ZONE = ZoneId.of(DEFAULT_TIMEZONE);
 
     private static final String CONFIG_FILE = "config.properties";
     private static final String DRIVER_CLASS = "com.mysql.cj.jdbc.Driver";
@@ -59,7 +63,7 @@ public final class Koneksi {
         String host = getSetting("FOTOSTUDIO_DB_HOST", "db.host", "127.0.0.1");
         String port = getSetting("FOTOSTUDIO_DB_PORT", "db.port", "3306");
         String dbName = getSetting("FOTOSTUDIO_DB_NAME", "db.name", "fotostudio_db");
-        String timezone = getSetting("FOTOSTUDIO_DB_TIMEZONE", "db.timezone", "Asia/Jakarta");
+        String timezone = getSetting("FOTOSTUDIO_DB_TIMEZONE", "db.timezone", DEFAULT_TIMEZONE);
         String useSsl = getSetting("FOTOSTUDIO_DB_USE_SSL", "db.useSSL", "false");
         String allowPublicKey = getSetting("FOTOSTUDIO_DB_ALLOW_PUBLIC_KEY", "db.allowPublicKeyRetrieval", "true");
 

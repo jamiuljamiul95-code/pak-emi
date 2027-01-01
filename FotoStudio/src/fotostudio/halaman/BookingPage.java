@@ -3,6 +3,7 @@ package fotostudio.halaman;
 import Entity.Booking;
 import Entity.KonsepFoto;
 import Entity.PaketFoto;
+import Entity.Pelanggan;
 import Imple.BookingImple;
 import Imple.KonsepFotoImple;
 import Imple.PelangganImple;
@@ -11,6 +12,7 @@ import Interface.BookingInterface.BigDecimalHolder;
 import Interface.BookingInterface.BookingRequest;
 import Interface.BookingInterface.SlotJamInfo;
 import Interface.KonsepFotoInterface;
+import Koneksi.Koneksi;
 import fotostudio.komponen.CardPaket;
 import fotostudio.komponen.CardPaket.ImagePanel;
 import fotostudio.komponen.CardPaket.RoundedButton;
@@ -39,12 +41,12 @@ import java.math.RoundingMode;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
+import java.util.Optional;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -305,15 +307,15 @@ public class BookingPage extends JFrame {
         formCard.add(createSectionLabel("Jadwal Pemotretan"));
         formCard.add(Box.createVerticalStrut(8));
 
-        LocalDate besok = LocalDate.now().plusDays(BookingImple.MIN_HARI_BOOKING);
-        LocalDate maxTanggal = LocalDate.now().plusDays(BookingImple.MAX_HARI_BOOKING);
+        LocalDate besok = LocalDate.now(Koneksi.APP_ZONE).plusDays(BookingImple.MIN_HARI_BOOKING);
+        LocalDate maxTanggal = LocalDate.now(Koneksi.APP_ZONE).plusDays(BookingImple.MAX_HARI_BOOKING);
 
         JPanel tanggalRow = new JPanel(new BorderLayout(10, 0));
         tanggalRow.setOpaque(false);
         tanggalRow.setAlignmentX(LEFT_ALIGNMENT);
         tanggalRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
 
-        Date initialDate = Date.from(besok.atStartOfDay(ZoneId.systemDefault()).toInstant());
+        Date initialDate = Date.from(besok.atStartOfDay(Koneksi.APP_ZONE).toInstant());
         SpinnerDateModel dateModel = new SpinnerDateModel(initialDate, null, null, Calendar.DAY_OF_MONTH);
         spnTanggal = new JSpinner(dateModel);
         spnTanggal.setEditor(new JSpinner.DateEditor(spnTanggal, "yyyy-MM-dd"));
@@ -475,7 +477,7 @@ public class BookingPage extends JFrame {
 
         JLabel lblNoteTahap = new JLabel(
                 "<html><body style='width:255px;'>Status awal booking adalah <b>Menunggu Konfirmasi</b>. "
-                        + "Halaman pembayaran belum dibuka pada tahap ini.</body></html>"
+                        + "Setelah konfirmasi, Anda akan diarahkan ke halaman pembayaran DP.</body></html>"
         );
         lblNoteTahap.setFont(new Font("SansSerif", Font.PLAIN, 12));
         lblNoteTahap.setForeground(CardPaket.COLOR_MUTED_TEXT);
@@ -664,8 +666,8 @@ public class BookingPage extends JFrame {
         slotGridPanel.removeAll();
         slotButtons.clear();
 
-        LocalDate minTgl = LocalDate.now().plusDays(BookingImple.MIN_HARI_BOOKING);
-        LocalDate maxTgl = LocalDate.now().plusDays(BookingImple.MAX_HARI_BOOKING);
+        LocalDate minTgl = LocalDate.now(Koneksi.APP_ZONE).plusDays(BookingImple.MIN_HARI_BOOKING);
+        LocalDate maxTgl = LocalDate.now(Koneksi.APP_ZONE).plusDays(BookingImple.MAX_HARI_BOOKING);
         boolean tanggalValid = !tanggal.isBefore(minTgl) && !tanggal.isAfter(maxTgl);
 
         int tersediaCount = 0;
@@ -749,7 +751,7 @@ public class BookingPage extends JFrame {
             return;
         }
 
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(Koneksi.APP_ZONE);
         LocalDate minTgl = today.plusDays(BookingImple.MIN_HARI_BOOKING);
         LocalDate maxTgl = today.plusDays(BookingImple.MAX_HARI_BOOKING);
         if (tanggal.isBefore(today)) {
@@ -780,6 +782,67 @@ public class BookingPage extends JFrame {
                 ? selectedJamSelesai
                 : selectedJamMulai.plusMinutes(durasiSesiMenit);
 
+        btnKonfirmasi.setEnabled(false);
+        btnKonfirmasi.setText("Memeriksa...");
+
+        // Tahap 1: Cek apakah nomor HP sudah terdaftar atas nama berbeda sebelum menyimpan booking
+        SwingWorker<Optional<Pelanggan>, Void> checkWorker = new SwingWorker<>() {
+            @Override
+            protected Optional<Pelanggan> doInBackground() throws SQLException {
+                return bookingDao.cekPelangganTerdaftar(rawPhone);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    Optional<Pelanggan> existingOpt = get();
+                    boolean gunakanDataLama = false;
+                    if (existingOpt.isPresent()) {
+                        Pelanggan existing = existingOpt.get();
+                        boolean sameName = existing.getNamaLengkap() != null
+                                && existing.getNamaLengkap().trim().equalsIgnoreCase(nama);
+                        if (!sameName) {
+                            btnKonfirmasi.setEnabled(true);
+                            btnKonfirmasi.setText("Konfirmasi Booking");
+
+                            Object[] options = new Object[] {
+                                "Gunakan data pelanggan yang terdaftar",
+                                "Kembali dan periksa data"
+                            };
+                            int choice = JOptionPane.showOptionDialog(
+                                    BookingPage.this,
+                                    "Nomor HP ini sudah terdaftar atas nama " + existing.getNamaLengkap()
+                                            + ". Apakah Anda ingin menggunakan data pelanggan tersebut?",
+                                    "Konfirmasi Data Pelanggan",
+                                    JOptionPane.YES_NO_OPTION,
+                                    JOptionPane.QUESTION_MESSAGE,
+                                    null,
+                                    options,
+                                    options[1]
+                            );
+                            if (choice != JOptionPane.YES_OPTION) {
+                                txtNama.requestFocusInWindow();
+                                return;
+                            }
+                            gunakanDataLama = true;
+                        }
+                    }
+
+                    eksekusiSimpanBooking(nama, rawPhone, konsep, tanggal,
+                            jamMulaiFinal, jamSelesaiFinal, jumlahOrang, catatan, gunakanDataLama);
+                } catch (Exception ex) {
+                    btnKonfirmasi.setEnabled(true);
+                    btnKonfirmasi.setText("Konfirmasi Booking");
+                    setFormError("Gagal memeriksa data pelanggan. Silakan coba kembali.");
+                }
+            }
+        };
+        checkWorker.execute();
+    }
+
+    private void eksekusiSimpanBooking(String nama, String rawPhone, KonsepFoto konsep,
+                                       LocalDate tanggal, LocalTime jamMulaiFinal, LocalTime jamSelesaiFinal,
+                                       int jumlahOrang, String catatan, boolean gunakanDataLama) {
         BookingRequest request = new BookingRequest(
                 nama,
                 rawPhone,
@@ -788,7 +851,8 @@ public class BookingPage extends JFrame {
                 tanggal,
                 jamMulaiFinal,
                 jumlahOrang,
-                catatan
+                catatan,
+                gunakanDataLama
         );
 
         btnKonfirmasi.setEnabled(false);
@@ -797,12 +861,8 @@ public class BookingPage extends JFrame {
         SwingWorker<Booking, Void> worker = new SwingWorker<>() {
             @Override
             protected Booking doInBackground() throws SQLException {
-                // Pengecekan ulang langsung ke database sebelum menyimpan booking
                 if (!bookingDao.cekKetersediaanJadwal(tanggal, jamMulaiFinal, jamSelesaiFinal)) {
-                    throw new SQLException(
-                            "Slot pukul " + jamMulaiFinal.format(FORMAT_JAM) + " - " + jamSelesaiFinal.format(FORMAT_JAM)
-                            + " baru saja dipesan atau ditutup. Silakan pilih slot lain."
-                    );
+                    throw new SQLException(BookingImple.MSG_SLOT_CONFLICT);
                 }
                 return bookingDao.buatBooking(request);
             }
@@ -816,7 +876,11 @@ public class BookingPage extends JFrame {
                     showSuccessDialog(saved);
                 } catch (Exception ex) {
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-                    String msg = cause.getMessage() != null ? cause.getMessage() : "Terjadi kesalahan saat menyimpan booking.";
+                    String msg = (cause instanceof IllegalArgumentException || cause instanceof IllegalStateException)
+                            ? cause.getMessage()
+                            : (BookingImple.MSG_SLOT_CONFLICT.equals(cause.getMessage())
+                                    ? BookingImple.MSG_SLOT_CONFLICT
+                                    : "Terjadi kendala saat menyimpan booking. Silakan coba kembali.");
                     setFormError(msg);
                     JOptionPane.showMessageDialog(
                             BookingPage.this,
@@ -824,7 +888,6 @@ public class BookingPage extends JFrame {
                             "Booking Tidak Dapat Disimpan",
                             JOptionPane.WARNING_MESSAGE
                     );
-                    // Muat ulang ketersediaan slot agar UI selalu akurat terhadap database
                     loadSlotsForSelectedDate();
                 }
             }
@@ -906,23 +969,39 @@ public class BookingPage extends JFrame {
         dialogScroll.getViewport().setBackground(CardPaket.COLOR_CREAM);
         root.add(dialogScroll, BorderLayout.CENTER);
 
-        RoundedButton btnSelesai = new RoundedButton(
-                "Selesai & Kembali ke Daftar Paket",
+        RoundedButton btnBayar = new RoundedButton(
+                "Lanjut ke Pembayaran DP",
                 CardPaket.COLOR_DUSTY_PINK,
                 CardPaket.COLOR_DARK_TEXT,
                 CardPaket.COLOR_DUSTY_PINK
         );
-        btnSelesai.setPreferredSize(new Dimension(260, 42));
-        btnSelesai.setHoverBackground(CardPaket.COLOR_DUSTY_PINK_DARK);
-        btnSelesai.setHoverForeground(Color.WHITE);
-        btnSelesai.addActionListener(e -> {
+        btnBayar.setPreferredSize(new Dimension(230, 42));
+        btnBayar.setHoverBackground(CardPaket.COLOR_DUSTY_PINK_DARK);
+        btnBayar.setHoverForeground(Color.WHITE);
+        btnBayar.addActionListener(e -> {
+            dialog.dispose();
+            PembayaranPage halamanBayar = new PembayaranPage(booking, halamanSebelumnya);
+            halamanBayar.setVisible(true);
+            // Tutup BookingPage agar tombol kembali tidak menyebabkan booking tersimpan ulang
+            dispose();
+        });
+
+        RoundedButton btnNanti = new RoundedButton(
+                "Kembali ke Paket",
+                CardPaket.COLOR_WHITE,
+                CardPaket.COLOR_DARK_TEXT,
+                CardPaket.COLOR_BORDER
+        );
+        btnNanti.setPreferredSize(new Dimension(160, 42));
+        btnNanti.addActionListener(e -> {
             dialog.dispose();
             kembaliKeDaftarPaket(true);
         });
 
-        JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER));
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER, 10, 0));
         footer.setOpaque(false);
-        footer.add(btnSelesai);
+        footer.add(btnNanti);
+        footer.add(btnBayar);
         root.add(footer, BorderLayout.SOUTH);
 
         dialog.setContentPane(root);
@@ -958,7 +1037,7 @@ public class BookingPage extends JFrame {
 
     private void validateTanggalHint() {
         LocalDate tgl = getSelectedDate();
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(Koneksi.APP_ZONE);
         LocalDate minTgl = today.plusDays(BookingImple.MIN_HARI_BOOKING);
         LocalDate maxTgl = today.plusDays(BookingImple.MAX_HARI_BOOKING);
 
@@ -1011,7 +1090,7 @@ public class BookingPage extends JFrame {
 
     private LocalDate getSelectedDate() {
         Date d = (Date) spnTanggal.getValue();
-        return d.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        return d.toInstant().atZone(Koneksi.APP_ZONE).toLocalDate();
     }
 
     private BigDecimal hitungDp(BigDecimal harga) {

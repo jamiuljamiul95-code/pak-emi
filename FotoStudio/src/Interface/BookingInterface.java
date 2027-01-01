@@ -25,10 +25,19 @@ public interface BookingInterface {
         private final LocalTime jamMulai;
         private final int jumlahOrang;
         private final String catatanPelanggan;
+        private final boolean konfirmasiGunakanDataLama;
 
         public BookingRequest(String namaPelanggan, String noHp, int idPaket, Integer idKonsep,
                               LocalDate tanggalPemotretan, LocalTime jamMulai,
                               int jumlahOrang, String catatanPelanggan) {
+            this(namaPelanggan, noHp, idPaket, idKonsep, tanggalPemotretan,
+                    jamMulai, jumlahOrang, catatanPelanggan, false);
+        }
+
+        public BookingRequest(String namaPelanggan, String noHp, int idPaket, Integer idKonsep,
+                              LocalDate tanggalPemotretan, LocalTime jamMulai,
+                              int jumlahOrang, String catatanPelanggan,
+                              boolean konfirmasiGunakanDataLama) {
             this.namaPelanggan = namaPelanggan;
             this.noHp = noHp;
             this.idPaket = idPaket;
@@ -37,6 +46,7 @@ public interface BookingInterface {
             this.jamMulai = jamMulai;
             this.jumlahOrang = jumlahOrang;
             this.catatanPelanggan = catatanPelanggan;
+            this.konfirmasiGunakanDataLama = konfirmasiGunakanDataLama;
         }
 
         public String getNamaPelanggan() {
@@ -69,6 +79,10 @@ public interface BookingInterface {
 
         public String getCatatanPelanggan() {
             return catatanPelanggan;
+        }
+
+        public boolean isKonfirmasiGunakanDataLama() {
+            return konfirmasiGunakanDataLama;
         }
     }
 
@@ -107,10 +121,24 @@ public interface BookingInterface {
 
     /**
      * Membuat booking baru dalam satu transaksi JDBC atomik:
-     * normalisasi HP -> cari/simpan pelanggan -> validasi paket/konsep/tanggal/jam/kapasitas
-     * -> simpan booking -> reservasi slot jadwal -> commit (atau rollback jika gagal).
+     * kedaluwarsa otomatis -> normalisasi HP -> cari/simpan pelanggan -> validasi paket/konsep/tanggal/jam/kapasitas
+     * -> simpan booking -> reservasi slot jadwal -> commit (dengan retry deadlock maksimal 3 kali).
      */
     Booking buatBooking(BookingRequest request) throws SQLException;
+
+    /**
+     * Mengecek apakah nomor HP (setelah dinormalisasi) sudah terdaftar pada tabel {@code pelanggan}.
+     */
+    Optional<Entity.Pelanggan> cekPelangganTerdaftar(String noHp) throws SQLException;
+
+    /**
+     * Mengubah booking berstatus pembayaran {@code BELUM_DIBAYAR} yang telah melewati
+     * {@code batas_waktu_bayar} (zona waktu {@code Asia/Makassar}) menjadi {@code KEDALUWARSA}
+     * dan melepaskan slot jadwalnya secara atomik dan idempotent.
+     *
+     * @return jumlah booking yang baru diubah menjadi kedaluwarsa.
+     */
+    int prosesBookingKedaluwarsa() throws SQLException;
 
     /** Mendapatkan detail booking lengkap berdasarkan {@code id_booking}. */
     Optional<Booking> findById(int idBooking) throws SQLException;
@@ -142,7 +170,7 @@ public interface BookingInterface {
     /** Mengambil seluruh daftar slot jam operasional pada tanggal tertentu beserta statusnya. */
     List<SlotJamInfo> getDaftarSlotOperasional(LocalDate tanggal) throws SQLException;
 
-    /** Mengambil persentase DP dari tabel {@code pengaturan} (default 30%). */
+    /** Mengambil ringkasan pengaturan studio dari tabel {@code pengaturan}. */
     BigDecimalHolder getPengaturanRingkas() throws SQLException;
 
     /**
