@@ -306,15 +306,28 @@ public class PembayaranImple implements PembayaranInterface {
                                 ? StatusPembayaran.DP_TERVERIFIKASI
                                 : StatusPembayaran.LUNAS;
 
-                // 6. Perbarui status booking menjadi DITERIMA dan status pembayaran menjadi DP_TERVERIFIKASI/LUNAS
-                String updBooking = "UPDATE booking SET status_booking = ?, status_pembayaran = ?, alasan_penolakan = NULL "
-                        + "WHERE id_booking = ? AND status_pembayaran = 'MENUNGGU_VERIFIKASI'";
+                // 6. Jika booking sedang MENUNGGU_PEMBATALAN, pertahankan status booking & alasan pembatalannya
+                //    dan hanya perbarui status pembayaran agar pengajuan pembatalan pelanggan tidak hilang.
+                boolean sedangMenungguBatal = (booking.statusBooking == StatusBooking.MENUNGGU_PEMBATALAN);
                 int affectedBooking;
-                try (PreparedStatement ps = conn.prepareStatement(updBooking)) {
-                    ps.setString(1, StatusBooking.DITERIMA.name());
-                    ps.setString(2, nextPayStatus.name());
-                    ps.setInt(3, pembayaran.getIdBooking());
-                    affectedBooking = ps.executeUpdate();
+                if (sedangMenungguBatal) {
+                    String updBooking = "UPDATE booking SET status_pembayaran = ?, alasan_penolakan = NULL "
+                            + "WHERE id_booking = ? AND status_pembayaran = 'MENUNGGU_VERIFIKASI' "
+                            + "AND status_booking = 'MENUNGGU_PEMBATALAN'";
+                    try (PreparedStatement ps = conn.prepareStatement(updBooking)) {
+                        ps.setString(1, nextPayStatus.name());
+                        ps.setInt(2, pembayaran.getIdBooking());
+                        affectedBooking = ps.executeUpdate();
+                    }
+                } else {
+                    String updBooking = "UPDATE booking SET status_booking = ?, status_pembayaran = ?, alasan_penolakan = NULL "
+                            + "WHERE id_booking = ? AND status_pembayaran = 'MENUNGGU_VERIFIKASI'";
+                    try (PreparedStatement ps = conn.prepareStatement(updBooking)) {
+                        ps.setString(1, StatusBooking.DITERIMA.name());
+                        ps.setString(2, nextPayStatus.name());
+                        ps.setInt(3, pembayaran.getIdBooking());
+                        affectedBooking = ps.executeUpdate();
+                    }
                 }
                 if (affectedBooking != 1) {
                     throw new IllegalStateException("Status booking berubah sebelum verifikasi selesai. Silakan muat ulang.");
@@ -327,7 +340,8 @@ public class PembayaranImple implements PembayaranInterface {
                         + "metode, nominal, status, keterangan, tanggal_transaksi"
                         + ") VALUES (?, ?, ?, 'PEMBAYARAN', ?, ?, 'BERHASIL', ?, ?)";
                 String ketTrx = pembayaran.getJenisPembayaran().name() + " terverifikasi untuk booking "
-                        + booking.kodeBooking;
+                        + booking.kodeBooking
+                        + (sedangMenungguBatal ? " (status booking tetap MENUNGGU_PEMBATALAN)" : "");
                 try (PreparedStatement ps = conn.prepareStatement(insTransaksi)) {
                     ps.setString(1, kodeTransaksi);
                     ps.setInt(2, pembayaran.getIdBooking());
@@ -343,10 +357,16 @@ public class PembayaranImple implements PembayaranInterface {
                 insertActivityLog(conn, idAdmin, "VERIFIKASI_PEMBAYARAN_SETUJU", "PEMBAYARAN",
                         booking.kodeBooking,
                         "Menyetujui bukti " + pembayaran.getJenisPembayaran().name() + " (" + kodeTransaksi + ") untuk "
-                                + booking.kodeBooking + ".",
+                                + booking.kodeBooking
+                                + (sedangMenungguBatal
+                                ? ". Status booking tetap MENUNGGU_PEMBATALAN (pengajuan batal dipertahankan)."
+                                : "."),
                         sekarangWita);
                 insertNotifikasiPelanggan(conn, pembayaran.getIdBooking(), "Pembayaran DP Disetujui",
-                        "Pembayaran " + pembayaran.getJenisPembayaran().name() + " untuk booking "
+                        sedangMenungguBatal
+                                ? "Pembayaran " + pembayaran.getJenisPembayaran().name() + " untuk booking "
+                                + booking.kodeBooking + " telah diverifikasi. Pengajuan pembatalan Anda tetap menunggu keputusan admin."
+                                : "Pembayaran " + pembayaran.getJenisPembayaran().name() + " untuk booking "
                                 + booking.kodeBooking + " telah diverifikasi. Booking Anda diterima.",
                         sekarangWita);
 

@@ -62,7 +62,7 @@ FotoStudio/
 │       ├── Main.java          # Entry point Swing -> cek DB -> expiry -> PaketFotoPage
 │       ├── AdminSession.java  # Pengelola sesi login admin in-memory (tanpa password hash)
 │       ├── PasswordUtil.java  # PBKDF2WithHmacSHA256 hash & verify
-│       ├── halaman/           # PaketFotoPage, BookingPage, PembayaranPage, CekBookingPage, LoginAdmin, DashboardAdmin, PanelManajemenPaket, PanelManajemenKonsep, PanelManajemenJadwal (programatik, belum ada .form)
+│       ├── halaman/           # PaketFotoPage, BookingPage, PembayaranPage, CekBookingPage, LoginAdmin, DashboardAdmin, PanelManajemenPaket, PanelManajemenKonsep, PanelManajemenJadwal, PanelGaleriAdmin, PanelLaporanAdmin (programatik, belum ada .form)
 │       └── komponen/          # CardPaket.java (Soft Elegant reusable card)
 ├── database/
 │   ├── fotostudio_db.sql      # Schema lengkap + data demonstrasi
@@ -127,4 +127,14 @@ FotoStudio/
 - Enum `pembayaran.metode_pembayaran` hanya memiliki `TRANSFER_BANK` dan `QRIS_SIMULASI` (belum ada `'TUNAI'`).
 - Tabel `refund` belum memiliki `metode_refund` / `bukti_refund_path` (metode disimpan pada `transaksi.metode`).
 - Tabel `booking` belum memiliki kolom `status_sebelum_pembatalan`; saat admin menolak pengajuan pembatalan pelanggan (`MENUNGGU_PEMBATALAN`), status aktif dipulihkan secara konsisten dari `status_pembayaran` (`DP_TERVERIFIKASI`/`LUNAS` → `DITERIMA`, selain itu → `MENUNGGU_KONFIRMASI`).
+- Tabel `galeri` belum memiliki kolom `is_active` (status aktif/nonaktif foto belum dapat disimpan tanpa migrasi skema yang disetujui).
+
+## Pembaruan Tahap 10 — Perbaikan Persetujuan DP, Galeri Foto, & Laporan Admin
+1. **Perbaikan Bug `verifikasiSetujuiDp` (`PembayaranImple.java`)**: Saat `status_booking` adalah `MENUNGGU_PEMBATALAN`, persetujuan bukti DP hanya memperbarui `status_pembayaran` menjadi `DP_TERVERIFIKASI` (atau `LUNAS` untuk `PENUH`), mempertahankan `status_booking = 'MENUNGGU_PEMBATALAN'`, dan tidak menghapus `alasan_pembatalan`. Alur untuk status booking lainnya tetap dipertahankan seperti sebelumnya.
+2. **Galeri Foto Admin (`GaleriInterface`, `GaleriImple`, `PanelGaleriAdmin`)**: Tampilan grid 3 kolom dengan pratinjau thumbnail, filter kata kunci dan kategori, tambah/edit metadata & tautan paket/konsep opsional, unggah gambar JPG/JPEG/PNG maks. 5 MB tervalidasi *magic bytes* dengan nama UUID ke `uploads/galeri/`, serta hapus aman (tidak menghapus file demo `assets/demo/` maupun file yang masih direferensikan baris lain).
+3. **Laporan Admin (`LaporanInterface`, `LaporanImple`, `PanelLaporanAdmin`)**:
+   - **Laporan Booking**: Total booking, diterima, menunggu konfirmasi, dibatalkan, selesai, dan daftar booking sesuai periode.
+   - **Laporan Pendapatan**: Total pembayaran terverifikasi (`status_verifikasi = 'DISETUJUI'`), total refund selesai (`status_refund = 'SELESAI'`), pendapatan bersih (`pembayaran terverifikasi - refund selesai`), informasi refund `MENUNGGU`/`DIPROSES` (tidak mengurangi pendapatan bersih), serta rincian buku besar dari tabel `transaksi`.
+   - Filter periode: **Hari Ini**, **Minggu Ini** (Senin–Minggu WITA), **Bulan Ini**, dan **Rentang Khusus** (`YYYY-MM-DD`).
+
 

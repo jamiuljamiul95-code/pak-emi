@@ -124,6 +124,8 @@ public class DashboardAdmin extends JFrame {
     private static final String VIEW_PAKET = "PAKET";
     private static final String VIEW_KONSEP = "KONSEP";
     private static final String VIEW_JADWAL = "JADWAL";
+    private static final String VIEW_GALERI = "GALERI";
+    private static final String VIEW_LAPORAN = "LAPORAN";
     private static final String VIEW_AKTIVITAS = "AKTIVITAS";
 
     private static final DateTimeFormatter FMT_DATE = DateTimeFormatter.ofPattern("dd MMM yyyy");
@@ -152,12 +154,16 @@ public class DashboardAdmin extends JFrame {
     private SidebarNavButton navPaket;
     private SidebarNavButton navKonsep;
     private SidebarNavButton navJadwal;
+    private SidebarNavButton navGaleri;
+    private SidebarNavButton navLaporan;
     private SidebarNavButton navAktivitas;
 
-    // Panel manajemen katalog & jadwal
+    // Panel manajemen katalog, jadwal, galeri & laporan
     private PanelManajemenPaket panelPaket;
     private PanelManajemenKonsep panelKonsep;
     private PanelManajemenJadwal panelJadwal;
+    private PanelGaleriAdmin panelGaleri;
+    private PanelLaporanAdmin panelLaporan;
 
     // KPI values
     private JPanel kpiGrid;
@@ -353,6 +359,8 @@ public class DashboardAdmin extends JFrame {
         navPaket = new SidebarNavButton("Paket Foto");
         navKonsep = new SidebarNavButton("Konsep Foto");
         navJadwal = new SidebarNavButton("Jadwal Studio");
+        navGaleri = new SidebarNavButton("Galeri Foto");
+        navLaporan = new SidebarNavButton("Laporan");
         navAktivitas = new SidebarNavButton("Aktivitas Admin");
 
         navRingkasan.addActionListener(e -> switchView(VIEW_RINGKASAN));
@@ -362,6 +370,8 @@ public class DashboardAdmin extends JFrame {
         navPaket.addActionListener(e -> switchView(VIEW_PAKET));
         navKonsep.addActionListener(e -> switchView(VIEW_KONSEP));
         navJadwal.addActionListener(e -> switchView(VIEW_JADWAL));
+        navGaleri.addActionListener(e -> switchView(VIEW_GALERI));
+        navLaporan.addActionListener(e -> switchView(VIEW_LAPORAN));
         navAktivitas.addActionListener(e -> switchView(VIEW_AKTIVITAS));
 
         navList.add(navRingkasan);
@@ -377,6 +387,10 @@ public class DashboardAdmin extends JFrame {
         navList.add(navKonsep);
         navList.add(Box.createVerticalStrut(6));
         navList.add(navJadwal);
+        navList.add(Box.createVerticalStrut(6));
+        navList.add(navGaleri);
+        navList.add(Box.createVerticalStrut(6));
+        navList.add(navLaporan);
         navList.add(Box.createVerticalStrut(6));
         navList.add(navAktivitas);
 
@@ -464,6 +478,8 @@ public class DashboardAdmin extends JFrame {
         panelPaket = new PanelManajemenPaket();
         panelKonsep = new PanelManajemenKonsep();
         panelJadwal = new PanelManajemenJadwal();
+        panelGaleri = new PanelGaleriAdmin();
+        panelLaporan = new PanelLaporanAdmin();
 
         contentCards.add(buildRingkasanView(), VIEW_RINGKASAN);
         contentCards.add(buildBookingView(), VIEW_BOOKING);
@@ -472,6 +488,8 @@ public class DashboardAdmin extends JFrame {
         contentCards.add(panelPaket, VIEW_PAKET);
         contentCards.add(panelKonsep, VIEW_KONSEP);
         contentCards.add(panelJadwal, VIEW_JADWAL);
+        contentCards.add(panelGaleri, VIEW_GALERI);
+        contentCards.add(panelLaporan, VIEW_LAPORAN);
         contentCards.add(buildAktivitasView(), VIEW_AKTIVITAS);
 
         mainArea.add(contentCards, BorderLayout.CENTER);
@@ -857,6 +875,8 @@ public class DashboardAdmin extends JFrame {
         navPaket.setActive(VIEW_PAKET.equals(view));
         navKonsep.setActive(VIEW_KONSEP.equals(view));
         navJadwal.setActive(VIEW_JADWAL.equals(view));
+        navGaleri.setActive(VIEW_GALERI.equals(view));
+        navLaporan.setActive(VIEW_LAPORAN.equals(view));
         navAktivitas.setActive(VIEW_AKTIVITAS.equals(view));
 
         switch (view) {
@@ -895,6 +915,20 @@ public class DashboardAdmin extends JFrame {
                 lblHeaderSubtitle.setText("Pantau slot per jam (09:00–17:00 WITA), tutup slot kosong, atau buka kembali slot tertutup");
                 if (panelJadwal != null) {
                     panelJadwal.muatData();
+                }
+            }
+            case VIEW_GALERI -> {
+                lblHeaderTitle.setText("Galeri Foto Studio");
+                lblHeaderSubtitle.setText("Kelola tampilan grid foto, unggah gambar aman ke uploads/galeri/, edit metadata, dan hapus aman");
+                if (panelGaleri != null) {
+                    panelGaleri.muatData();
+                }
+            }
+            case VIEW_LAPORAN -> {
+                lblHeaderTitle.setText("Laporan Booking & Pendapatan");
+                lblHeaderSubtitle.setText("Rekap jumlah booking, pembayaran terverifikasi, refund selesai, dan pendapatan bersih per periode");
+                if (panelLaporan != null) {
+                    panelLaporan.muatData();
                 }
             }
             case VIEW_AKTIVITAS -> {
@@ -975,6 +1009,12 @@ public class DashboardAdmin extends JFrame {
                     }
                     if (panelJadwal != null) {
                         panelJadwal.muatData();
+                    }
+                    if (panelGaleri != null) {
+                        panelGaleri.muatData();
+                    }
+                    if (panelLaporan != null) {
+                        panelLaporan.muatData();
                     }
                 } catch (Exception ex) {
                     JOptionPane.showMessageDialog(
