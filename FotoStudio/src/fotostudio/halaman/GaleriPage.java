@@ -8,6 +8,9 @@ import fotostudio.komponen.CardPaket;
 import fotostudio.komponen.CardPaket.ImagePanel;
 import fotostudio.komponen.CardPaket.RoundedButton;
 import fotostudio.komponen.ImageCacheUtil;
+import fotostudio.komponen.StudioTheme;
+import fotostudio.komponen.StudioTheme.LayoutMode;
+import fotostudio.komponen.WrapLayout;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
@@ -19,6 +22,7 @@ import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -43,20 +47,22 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 import javax.swing.KeyStroke;
+import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
 import javax.swing.SwingWorker;
 import javax.swing.border.EmptyBorder;
 
 /**
- * Halaman Galeri Foto publik untuk pelanggan (tanpa login) dengan tema Soft Elegant.
- * Menampilkan data aktual melalui {@link GaleriImple} dengan filter kategori dari database
- * dan dialog preview gambar berukuran besar. Tidak menyediakan fitur tambah, edit, hapus, atau upload.
+ * Halaman Galeri Foto publik untuk pelanggan (tanpa login) bergaya <b>Modern Elegant</b>.
+ * Konsisten dengan {@link PaketFotoPage}, menggunakan token {@link StudioTheme},
+ * {@link WrapLayout}, dan pemuatan gambar asinkron ber-cache {@link ImageCacheUtil}.
  *
- * <p><b>Catatan keterbatasan skema:</b> Tabel {@code galeri} saat ini belum memiliki kolom
- * {@code is_active}, sehingga halaman ini menampilkan seluruh data yang tersedia pada tabel
- * {@code galeri} (foto yang dihapus admin otomatis tidak tampil). Penyaringan aktif/nonaktif
- * memerlukan persetujuan migrasi kolom {@code is_active}.</p>
+ * <p><b>Catatan keterbatasan skema:</b> Tabel {@code galeri} belum memiliki kolom {@code is_active},
+ * sehingga halaman ini menampilkan seluruh data yang tersedia pada tabel {@code galeri}
+ * (foto yang dihapus admin otomatis tidak tampil). Penyaringan aktif/nonaktif menunggu
+ * persetujuan migrasi skema database.</p>
  *
  * <p><b>Catatan NetBeans GUI Builder:</b> Halaman ini ditulis secara programatik (tanpa file
  * {@code .form} manual).</p>
@@ -64,22 +70,29 @@ import javax.swing.border.EmptyBorder;
 public class GaleriPage extends JFrame {
 
     private static final String FILTER_SEMUA = "Semua";
-    private static final int THUMB_MAX_W = 400;
-    private static final int THUMB_MAX_H = 300;
+    private static final int THUMB_MAX_W = 480;
+    private static final int THUMB_MAX_H = 340;
     private static final int PREVIEW_MAX_W = 1400;
     private static final int PREVIEW_MAX_H = 1000;
 
     private final JFrame halamanSebelumnya;
     private final GaleriInterface galeriDao;
 
+    private final JPanel headerActions;
     private final JComboBox<String> cmbKategori;
     private final JLabel lblStatus;
     private final RoundedButton btnRefresh;
+    private final RoundedButton btnKembali;
+    private final JPanel bottomNavBar;
+
+    private final ScrollableContentPanel contentPanel;
     private final JPanel gridContainer;
     private final JScrollPane scrollPane;
 
     private List<GaleriItem> currentItems = new ArrayList<>();
+    private final List<JPanel> cachedPhotoCards = new ArrayList<>();
     private int lastColumnCount = -1;
+    private LayoutMode lastLayoutMode = null;
     private boolean updatingCombo = false;
     private boolean busy = false;
 
@@ -97,8 +110,8 @@ public class GaleriPage extends JFrame {
 
         setTitle("FotoStudio — Galeri Foto");
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        setMinimumSize(new Dimension(760, 620));
-        setSize(1120, 740);
+        setMinimumSize(new Dimension(560, 560));
+        setSize(1160, 760);
         setLocationRelativeTo(halamanSebelumnya);
         addWindowListener(new WindowAdapter() {
             @Override
@@ -108,161 +121,186 @@ public class GaleriPage extends JFrame {
         });
 
         JPanel root = new JPanel(new BorderLayout());
-        root.setBackground(CardPaket.COLOR_CREAM);
+        root.setBackground(StudioTheme.COLOR_CREAM);
         setContentPane(root);
 
-        // Header
-        JPanel header = new JPanel(new BorderLayout());
-        header.setBackground(CardPaket.COLOR_WHITE);
+        // === 1. Header Charcoal Konsisten dengan PaketFotoPage ===
+        JPanel header = new JPanel(new BorderLayout(16, 8));
+        header.setBackground(StudioTheme.COLOR_CHARCOAL);
         header.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, CardPaket.COLOR_BORDER),
-                new EmptyBorder(16, 28, 16, 28)
+                BorderFactory.createMatteBorder(0, 0, 1, 0, StudioTheme.COLOR_CHARCOAL_BORDER),
+                new EmptyBorder(14, 24, 14, 24)
         ));
-        header.add(CardPaket.createLogoBadge(), BorderLayout.WEST);
 
-        JPanel headerActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        JPanel logoWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        logoWrap.setOpaque(false);
+        logoWrap.add(StudioTheme.createLogoBadge(true, "Capture Your Moment"));
+        header.add(logoWrap, BorderLayout.WEST);
+
+        headerActions = new JPanel(new WrapLayout(FlowLayout.RIGHT, 8, 4));
         headerActions.setOpaque(false);
 
-        lblStatus = new JLabel("Memuat galeri...");
-        lblStatus.setFont(new Font("SansSerif", Font.PLAIN, 13));
-        lblStatus.setForeground(CardPaket.COLOR_MUTED_TEXT);
+        lblStatus = StudioTheme.createBadge(
+                "Memuat galeri...",
+                StudioTheme.COLOR_CHARCOAL_SOFT,
+                StudioTheme.COLOR_TEXT_MUTED_ON_DARK
+        );
 
-        btnRefresh = new RoundedButton("Muat Ulang", CardPaket.COLOR_CREAM, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_BORDER);
-        btnRefresh.setPreferredSize(new Dimension(112, 36));
+        btnRefresh = createHeaderDarkButton("Muat Ulang", 108);
         btnRefresh.addActionListener(e -> loadGalleryData());
 
-        RoundedButton btnKembali = new RoundedButton("← Kembali ke Paket", CardPaket.COLOR_DUSTY_PINK, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_DUSTY_PINK);
-        btnKembali.setHoverBackground(CardPaket.COLOR_DUSTY_PINK_DARK);
-        btnKembali.setHoverForeground(Color.WHITE);
+        btnKembali = StudioTheme.createAccentButton("← Kembali ke Paket");
         btnKembali.setPreferredSize(new Dimension(168, 36));
         btnKembali.addActionListener(e -> kembali());
 
         headerActions.add(lblStatus);
         headerActions.add(btnRefresh);
         headerActions.add(btnKembali);
-        header.add(headerActions, BorderLayout.EAST);
+        header.add(headerActions, BorderLayout.CENTER);
         root.add(header, BorderLayout.NORTH);
 
-        // Konten utama
-        JPanel content = new JPanel(new BorderLayout(0, 20));
-        content.setBackground(CardPaket.COLOR_CREAM);
-        content.setBorder(new EmptyBorder(26, 28, 32, 28));
+        // === 2. Konten Utama Cream (Scrollable mengikuti lebar viewport) ===
+        contentPanel = new ScrollableContentPanel();
+        contentPanel.setLayout(new BorderLayout(0, 20));
+        contentPanel.setBackground(StudioTheme.COLOR_CREAM);
+        contentPanel.setBorder(new EmptyBorder(24, 28, 30, 28));
 
         JPanel topStack = new JPanel();
         topStack.setOpaque(false);
         topStack.setLayout(new BoxLayout(topStack, BoxLayout.Y_AXIS));
 
-        JPanel intro = new JPanel();
-        intro.setOpaque(false);
-        intro.setLayout(new BoxLayout(intro, BoxLayout.Y_AXIS));
-        intro.setAlignmentX(LEFT_ALIGNMENT);
+        JPanel introCard = StudioTheme.createCardPanel(null, new Insets(20, 24, 20, 24));
+        introCard.setLayout(new BoxLayout(introCard, BoxLayout.Y_AXIS));
+        introCard.setAlignmentX(LEFT_ALIGNMENT);
 
-        JLabel title = new JLabel("Galeri Portofolio FotoStudio");
-        title.setFont(new Font("Serif", Font.BOLD, 30));
-        title.setForeground(CardPaket.COLOR_DARK_TEXT);
-        title.setAlignmentX(LEFT_ALIGNMENT);
+        JLabel lblEyebrow = new JLabel("PORTOFOLIO STUDIO");
+        lblEyebrow.setFont(StudioTheme.fontBodyBold(11));
+        lblEyebrow.setForeground(StudioTheme.COLOR_DUSTY_PINK_DARK);
+        lblEyebrow.setAlignmentX(LEFT_ALIGNMENT);
 
-        JLabel subtitle = new JLabel("Jelajahi hasil pemotretan studio kami. Klik foto untuk melihat pratinjau berukuran lebih besar.");
-        subtitle.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        subtitle.setForeground(CardPaket.COLOR_MUTED_TEXT);
-        subtitle.setAlignmentX(LEFT_ALIGNMENT);
+        JTextArea txtTitle = createWrappedArea(
+                "Galeri Portofolio FotoStudio",
+                StudioTheme.fontDisplay(28),
+                StudioTheme.COLOR_TEXT_DARK
+        );
+        JTextArea txtSubtitle = createWrappedArea(
+                "Jelajahi hasil pemotretan terbaik kami. Klik kartu foto mana saja untuk membuka pratinjau berukuran lebih besar.",
+                StudioTheme.fontBody(14),
+                StudioTheme.COLOR_TEXT_MUTED
+        );
 
-        intro.add(title);
-        intro.add(Box.createVerticalStrut(6));
-        intro.add(subtitle);
+        introCard.add(lblEyebrow);
+        introCard.add(Box.createVerticalStrut(4));
+        introCard.add(txtTitle);
+        introCard.add(Box.createVerticalStrut(6));
+        introCard.add(txtSubtitle);
 
-        // Bar filter kategori
-        JPanel filterBar = new JPanel(new BorderLayout(12, 0));
-        filterBar.setBackground(CardPaket.COLOR_WHITE);
-        filterBar.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(CardPaket.COLOR_BORDER, 1, true),
-                new EmptyBorder(12, 16, 12, 16)
-        ));
+        // Bar Filter Kategori (WrapLayout agar responsif di layar sedang/sempit)
+        JPanel filterBar = StudioTheme.createCardPanel(new WrapLayout(FlowLayout.LEFT, 10, 6), new Insets(8, 12, 8, 12));
         filterBar.setAlignmentX(LEFT_ALIGNMENT);
-        filterBar.setMaximumSize(new Dimension(Integer.MAX_VALUE, 60));
-
-        JPanel filterLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        filterLeft.setOpaque(false);
 
         JLabel lblFilter = new JLabel("Kategori:");
-        lblFilter.setFont(new Font("SansSerif", Font.BOLD, 13));
-        lblFilter.setForeground(CardPaket.COLOR_DARK_TEXT);
+        lblFilter.setFont(StudioTheme.fontBodyBold(13));
+        lblFilter.setForeground(StudioTheme.COLOR_TEXT_DARK);
 
         cmbKategori = new JComboBox<>(new String[] { FILTER_SEMUA });
-        cmbKategori.setBackground(CardPaket.COLOR_WHITE);
-        cmbKategori.setForeground(CardPaket.COLOR_DARK_TEXT);
-        cmbKategori.setFont(new Font("SansSerif", Font.PLAIN, 13));
-        cmbKategori.setPreferredSize(new Dimension(210, 34));
+        cmbKategori.setBackground(StudioTheme.COLOR_WHITE);
+        cmbKategori.setForeground(StudioTheme.COLOR_TEXT_DARK);
+        cmbKategori.setFont(StudioTheme.fontBody(13));
+        cmbKategori.setPreferredSize(new Dimension(205, 34));
         cmbKategori.addActionListener(e -> {
             if (!updatingCombo && !busy) {
                 loadGalleryData();
             }
         });
 
-        RoundedButton btnSemua = new RoundedButton("Tampilkan Semua", CardPaket.COLOR_CREAM, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_BORDER);
-        btnSemua.setPreferredSize(new Dimension(138, 34));
-        btnSemua.addActionListener(e -> {
-            if (cmbKategori.getItemCount() > 0 && !FILTER_SEMUA.equals(cmbKategori.getSelectedItem())) {
-                cmbKategori.setSelectedItem(FILTER_SEMUA);
-            } else {
-                loadGalleryData();
-            }
-        });
-
-        filterLeft.add(lblFilter);
-        filterLeft.add(cmbKategori);
-        filterLeft.add(btnSemua);
+        RoundedButton btnSemua = StudioTheme.createSecondaryButton("Tampilkan Semua");
+        btnSemua.setPreferredSize(new Dimension(142, 34));
+        btnSemua.addActionListener(e -> tampilkanSemuaKategori());
 
         JLabel lblFilterHint = new JLabel("Filter langsung dari database");
         lblFilterHint.setFont(new Font("SansSerif", Font.ITALIC, 12));
-        lblFilterHint.setForeground(CardPaket.COLOR_MUTED_TEXT);
+        lblFilterHint.setForeground(StudioTheme.COLOR_TEXT_MUTED);
 
-        filterBar.add(filterLeft, BorderLayout.WEST);
-        filterBar.add(lblFilterHint, BorderLayout.EAST);
+        filterBar.add(lblFilter);
+        filterBar.add(cmbKategori);
+        filterBar.add(btnSemua);
+        filterBar.add(lblFilterHint);
 
-        topStack.add(intro);
-        topStack.add(Box.createVerticalStrut(16));
+        topStack.add(introCard);
+        topStack.add(Box.createVerticalStrut(14));
         topStack.add(filterBar);
-        content.add(topStack, BorderLayout.NORTH);
+        contentPanel.add(topStack, BorderLayout.NORTH);
 
-        // Grid foto responsif
+        // Grid Foto Utama
         gridContainer = new JPanel(new GridBagLayout());
         gridContainer.setOpaque(false);
+        contentPanel.add(gridContainer, BorderLayout.CENTER);
 
-        JPanel gridAlignTop = new JPanel(new BorderLayout());
-        gridAlignTop.setOpaque(false);
-        gridAlignTop.add(gridContainer, BorderLayout.NORTH);
-        content.add(gridAlignTop, BorderLayout.CENTER);
-
-        scrollPane = new JScrollPane(content);
+        scrollPane = new JScrollPane(contentPanel);
         scrollPane.setBorder(null);
-        scrollPane.getViewport().setBackground(CardPaket.COLOR_CREAM);
+        scrollPane.getViewport().setBackground(StudioTheme.COLOR_CREAM);
         scrollPane.getVerticalScrollBar().setUnitIncrement(16);
         scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         root.add(scrollPane, BorderLayout.CENTER);
 
-        // Footer
-        JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER));
-        footer.setBackground(CardPaket.COLOR_CREAM);
-        footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, CardPaket.COLOR_BORDER));
-        JLabel footerText = new JLabel(
-                "FotoStudio  •  Akses galeri terbuka tanpa login  •  Menampilkan seluruh foto yang tersedia di galeri"
-        );
-        footerText.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        footerText.setForeground(CardPaket.COLOR_MUTED_TEXT);
-        footer.add(footerText);
-        root.add(footer, BorderLayout.SOUTH);
+        // === 3. Footer & Navigasi Bawah Responsif ===
+        JPanel southContainer = new JPanel();
+        southContainer.setLayout(new BoxLayout(southContainer, BoxLayout.Y_AXIS));
+        southContainer.setOpaque(false);
 
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 8));
+        footer.setBackground(StudioTheme.COLOR_CREAM);
+        footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.COLOR_BORDER));
+        JLabel footerText = new JLabel(
+                "FotoStudio  •  Akses galeri terbuka tanpa login  •  Menampilkan seluruh foto tersedia di galeri"
+        );
+        footerText.setFont(StudioTheme.fontSmall(12));
+        footerText.setForeground(StudioTheme.COLOR_TEXT_MUTED);
+        footer.add(footerText);
+
+        bottomNavBar = new JPanel(new WrapLayout(FlowLayout.CENTER, 8, 6));
+        bottomNavBar.setBackground(StudioTheme.COLOR_CHARCOAL);
+        bottomNavBar.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.COLOR_CHARCOAL_BORDER));
+
+        RoundedButton bnKembali = StudioTheme.createAccentButton("← Paket Foto");
+        bnKembali.setPreferredSize(new Dimension(126, 34));
+        bnKembali.addActionListener(e -> kembali());
+
+        RoundedButton bnSemua = createHeaderDarkButton("Semua Foto", 108);
+        bnSemua.setPreferredSize(new Dimension(108, 34));
+        bnSemua.addActionListener(e -> tampilkanSemuaKategori());
+
+        RoundedButton bnRefresh = createHeaderDarkButton("Muat Ulang", 108);
+        bnRefresh.setPreferredSize(new Dimension(108, 34));
+        bnRefresh.addActionListener(e -> loadGalleryData());
+
+        bottomNavBar.add(bnKembali);
+        bottomNavBar.add(bnSemua);
+        bottomNavBar.add(bnRefresh);
+        bottomNavBar.setVisible(false);
+
+        southContainer.add(footer);
+        southContainer.add(bottomNavBar);
+        root.add(southContainer, BorderLayout.SOUTH);
+
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                applyResponsiveChrome();
+            }
+        });
         scrollPane.getViewport().addComponentListener(new ComponentAdapter() {
             @Override
             public void componentResized(ComponentEvent e) {
                 int cols = computeColumnCount();
                 if (cols != lastColumnCount) {
-                    renderGallery(currentItems);
+                    relayoutGalleryGrid();
                 }
             }
         });
 
+        applyResponsiveChrome();
         loadGalleryData();
     }
 
@@ -301,9 +339,10 @@ public class GaleriPage extends JFrame {
                     updateCategoryOptions(snap.kategoriList, selectedLabel);
                     currentItems = snap.items != null ? snap.items : new ArrayList<>();
                     lblStatus.setText(currentItems.size() + " foto");
-                    renderGallery(currentItems);
+                    rebuildCardsAndRender();
                 } catch (Exception ex) {
                     currentItems = new ArrayList<>();
+                    cachedPhotoCards.clear();
                     lblStatus.setText("Gagal memuat galeri");
                     Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
                     renderMessageState(
@@ -315,6 +354,35 @@ public class GaleriPage extends JFrame {
             }
         };
         worker.execute();
+    }
+
+    private void tampilkanSemuaKategori() {
+        if (cmbKategori.getItemCount() > 0 && !FILTER_SEMUA.equals(cmbKategori.getSelectedItem())) {
+            cmbKategori.setSelectedItem(FILTER_SEMUA);
+        } else {
+            loadGalleryData();
+        }
+    }
+
+    private void applyResponsiveChrome() {
+        int w = getWidth() > 0 ? getWidth() : 1160;
+        LayoutMode mode = StudioTheme.detectLayoutMode(w);
+        if (mode == lastLayoutMode) {
+            return;
+        }
+        lastLayoutMode = mode;
+
+        boolean compact = (mode == LayoutMode.COMPACT);
+        btnKembali.setVisible(!compact);
+        bottomNavBar.setVisible(compact);
+
+        int horizPad = compact ? 16 : (mode == LayoutMode.MEDIUM ? 22 : 28);
+        contentPanel.setBorder(new EmptyBorder(20, horizPad, 26, horizPad));
+
+        headerActions.revalidate();
+        contentPanel.revalidate();
+        bottomNavBar.getParent().revalidate();
+        repaint();
     }
 
     private void updateCategoryOptions(List<String> kategoriList, String selected) {
@@ -340,23 +408,32 @@ public class GaleriPage extends JFrame {
     }
 
     private int computeColumnCount() {
-        int viewportWidth = scrollPane.getViewport().getWidth();
-        if (viewportWidth <= 0) {
-            viewportWidth = getWidth();
-        }
-        int available = Math.max(300, viewportWidth - 56);
-        if (available >= 980) {
-            return 3;
-        }
-        if (available >= 660) {
-            return 2;
-        }
-        return 1;
+        int w = getWidth() > 0
+                ? getWidth()
+                : (scrollPane.getViewport().getWidth() > 0 ? scrollPane.getViewport().getWidth() : 1160);
+        LayoutMode mode = StudioTheme.detectLayoutMode(w);
+        return switch (mode) {
+            case LARGE -> 3;
+            case MEDIUM -> 2;
+            case COMPACT -> 1;
+        };
     }
 
-    private void renderGallery(List<GaleriItem> items) {
+    private void rebuildCardsAndRender() {
+        cachedPhotoCards.clear();
+        if (currentItems != null) {
+            for (GaleriItem item : currentItems) {
+                if (item != null && item.getGaleri() != null) {
+                    cachedPhotoCards.add(createPhotoCard(item));
+                }
+            }
+        }
+        relayoutGalleryGrid();
+    }
+
+    private void relayoutGalleryGrid() {
         gridContainer.removeAll();
-        if (items == null || items.isEmpty()) {
+        if (cachedPhotoCards.isEmpty()) {
             lastColumnCount = 0;
             String selectedKat = cmbKategori.getSelectedItem() != null
                     ? cmbKategori.getSelectedItem().toString()
@@ -380,31 +457,30 @@ public class GaleriPage extends JFrame {
         gbc.weighty = 0;
         gbc.anchor = GridBagConstraints.NORTH;
 
-        for (int i = 0; i < items.size(); i++) {
-            GaleriItem item = items.get(i);
-            JPanel card = createPhotoCard(item);
+        for (int i = 0; i < cachedPhotoCards.size(); i++) {
+            JPanel card = cachedPhotoCards.get(i);
             int col = i % cols;
             int row = i / cols;
             gbc.gridx = col;
             gbc.gridy = row;
             gbc.insets = new Insets(
-                    row == 0 ? 0 : 10,
+                    row == 0 ? 0 : 12,
                     col == 0 ? 0 : 10,
-                    10,
+                    12,
                     col == cols - 1 ? 0 : 10
             );
             gridContainer.add(card, gbc);
         }
 
-        int remainder = items.size() % cols;
+        int remainder = cachedPhotoCards.size() % cols;
         if (remainder != 0) {
-            int lastRow = items.size() / cols;
+            int lastRow = cachedPhotoCards.size() / cols;
             for (int c = remainder; c < cols; c++) {
                 JPanel spacer = new JPanel();
                 spacer.setOpaque(false);
                 gbc.gridx = c;
                 gbc.gridy = lastRow;
-                gbc.insets = new Insets(lastRow == 0 ? 0 : 10, 10, 10, c == cols - 1 ? 0 : 10);
+                gbc.insets = new Insets(lastRow == 0 ? 0 : 12, 10, 12, c == cols - 1 ? 0 : 10);
                 gridContainer.add(spacer, gbc);
             }
         }
@@ -416,17 +492,12 @@ public class GaleriPage extends JFrame {
     private JPanel createPhotoCard(GaleriItem item) {
         Galeri g = item.getGaleri();
 
-        JPanel card = new JPanel(new BorderLayout(0, 0));
-        card.setBackground(CardPaket.COLOR_WHITE);
-        card.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(CardPaket.COLOR_BORDER, 1, true),
-                new EmptyBorder(12, 12, 14, 12)
-        ));
+        JPanel card = StudioTheme.createCardPanel(new BorderLayout(0, 0), new Insets(12, 12, 14, 12));
         card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
 
-        String altText = (g.getJudul() != null && !g.getJudul().isBlank()) ? g.getJudul() : "Foto Galeri";
+        String altText = (g.getJudul() != null && !g.getJudul().isBlank()) ? g.getJudul().trim() : "Foto Galeri";
         ImagePanel imgPanel = new ImagePanel(altText);
-        imgPanel.setPreferredSize(new Dimension(280, 210));
+        imgPanel.setPreferredSize(new Dimension(280, 230));
         ImageCacheUtil.loadIntoImagePanel(g.getGambarPath(), THUMB_MAX_W, THUMB_MAX_H, imgPanel);
         card.add(imgPanel, BorderLayout.NORTH);
 
@@ -436,31 +507,29 @@ public class GaleriPage extends JFrame {
         info.setBorder(new EmptyBorder(12, 4, 0, 4));
 
         if (g.getJudul() != null && !g.getJudul().isBlank()) {
-            JLabel lblJudul = new JLabel(
-                    "<html><div style='width:240px;'>" + CardPaket.escapeHtml(g.getJudul().trim()) + "</div></html>"
+            JTextArea txtJudul = createWrappedArea(
+                    g.getJudul().trim(),
+                    StudioTheme.fontHeading(17),
+                    StudioTheme.COLOR_TEXT_DARK
             );
-            lblJudul.setFont(new Font("Serif", Font.BOLD, 18));
-            lblJudul.setForeground(CardPaket.COLOR_DARK_TEXT);
-            lblJudul.setAlignmentX(LEFT_ALIGNMENT);
-            info.add(lblJudul);
+            info.add(txtJudul);
             info.add(Box.createVerticalStrut(4));
         }
 
         String metaText = buildMetaLine(g.getKategori(), item.getNamaKonsep());
         if (!metaText.isEmpty()) {
-            JLabel lblMeta = new JLabel(
-                    "<html><div style='width:240px;'>" + CardPaket.escapeHtml(metaText) + "</div></html>"
+            JTextArea txtMeta = createWrappedArea(
+                    metaText,
+                    StudioTheme.fontBodyBold(12),
+                    StudioTheme.COLOR_DUSTY_PINK_DARK
             );
-            lblMeta.setFont(new Font("SansSerif", Font.BOLD, 12));
-            lblMeta.setForeground(CardPaket.COLOR_DUSTY_PINK_DARK);
-            lblMeta.setAlignmentX(LEFT_ALIGNMENT);
-            info.add(lblMeta);
+            info.add(txtMeta);
             info.add(Box.createVerticalStrut(4));
         }
 
-        JLabel lblHint = new JLabel("Klik untuk pratinjau lebih besar");
-        lblHint.setFont(new Font("SansSerif", Font.PLAIN, 11));
-        lblHint.setForeground(CardPaket.COLOR_MUTED_TEXT);
+        JLabel lblHint = new JLabel("Klik untuk pratinjau penuh");
+        lblHint.setFont(StudioTheme.fontSmall(11));
+        lblHint.setForeground(StudioTheme.COLOR_TEXT_MUTED);
         lblHint.setAlignmentX(LEFT_ALIGNMENT);
         info.add(lblHint);
 
@@ -475,7 +544,7 @@ public class GaleriPage extends JFrame {
             @Override
             public void mouseEntered(MouseEvent e) {
                 card.setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(CardPaket.COLOR_DUSTY_PINK, 1, true),
+                        BorderFactory.createLineBorder(StudioTheme.COLOR_DUSTY_PINK_DARK, 1, true),
                         new EmptyBorder(12, 12, 14, 12)
                 ));
             }
@@ -483,7 +552,7 @@ public class GaleriPage extends JFrame {
             @Override
             public void mouseExited(MouseEvent e) {
                 card.setBorder(BorderFactory.createCompoundBorder(
-                        BorderFactory.createLineBorder(CardPaket.COLOR_BORDER, 1, true),
+                        BorderFactory.createLineBorder(StudioTheme.COLOR_BORDER, 1, true),
                         new EmptyBorder(12, 12, 14, 12)
                 ));
             }
@@ -516,8 +585,8 @@ public class GaleriPage extends JFrame {
                 : "Pratinjau Foto";
 
         JDialog dialog = new JDialog(this, "Pratinjau Galeri — " + title, true);
-        dialog.setSize(860, 660);
-        dialog.setMinimumSize(new Dimension(560, 460));
+        dialog.setSize(880, 670);
+        dialog.setMinimumSize(new Dimension(520, 440));
         dialog.setLocationRelativeTo(this);
 
         AtomicBoolean dialogClosed = new AtomicBoolean(false);
@@ -534,18 +603,17 @@ public class GaleriPage extends JFrame {
         });
 
         JPanel root = new JPanel(new BorderLayout(0, 14));
-        root.setBackground(CardPaket.COLOR_CREAM);
+        root.setBackground(StudioTheme.COLOR_CREAM);
         root.setBorder(new EmptyBorder(18, 22, 18, 22));
 
-        // Panel preview menjaga rasio gambar tetap proporsional; tampilkan cache sementara versi besar dimuat
         BufferedImage initialPreview = ImageCacheUtil.getCached(g.getGambarPath(), PREVIEW_MAX_W, PREVIEW_MAX_H);
         PreviewImagePanel previewPanel = new PreviewImagePanel(
                 initialPreview != null ? initialPreview : cachedThumbnail,
                 title,
                 initialPreview == null
         );
-        previewPanel.setBackground(CardPaket.COLOR_WHITE);
-        previewPanel.setBorder(BorderFactory.createLineBorder(CardPaket.COLOR_BORDER, 1, true));
+        previewPanel.setBackground(StudioTheme.COLOR_WHITE);
+        previewPanel.setBorder(BorderFactory.createLineBorder(StudioTheme.COLOR_BORDER, 1, true));
         root.add(previewPanel, BorderLayout.CENTER);
 
         if (initialPreview == null) {
@@ -569,22 +637,13 @@ public class GaleriPage extends JFrame {
             );
         }
 
-        // Panel informasi bawah & tombol tutup
-        JPanel bottom = new JPanel(new BorderLayout(16, 0));
-        bottom.setBackground(CardPaket.COLOR_WHITE);
-        bottom.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(CardPaket.COLOR_BORDER, 1, true),
-                new EmptyBorder(14, 18, 14, 18)
-        ));
+        JPanel bottom = StudioTheme.createCardPanel(new BorderLayout(16, 10), new Insets(14, 18, 14, 18));
 
         JPanel metaStack = new JPanel();
         metaStack.setOpaque(false);
         metaStack.setLayout(new BoxLayout(metaStack, BoxLayout.Y_AXIS));
 
-        JLabel lblJudul = new JLabel(title);
-        lblJudul.setFont(new Font("Serif", Font.BOLD, 22));
-        lblJudul.setForeground(CardPaket.COLOR_DARK_TEXT);
-        lblJudul.setAlignmentX(LEFT_ALIGNMENT);
+        JTextArea lblJudul = createWrappedArea(title, StudioTheme.fontHeading(22), StudioTheme.COLOR_TEXT_DARK);
         metaStack.add(lblJudul);
 
         StringBuilder sub = new StringBuilder();
@@ -605,29 +664,22 @@ public class GaleriPage extends JFrame {
         }
         if (!sub.isEmpty()) {
             metaStack.add(Box.createVerticalStrut(4));
-            JLabel lblSub = new JLabel(sub.toString());
-            lblSub.setFont(new Font("SansSerif", Font.BOLD, 12));
-            lblSub.setForeground(CardPaket.COLOR_DUSTY_PINK_DARK);
-            lblSub.setAlignmentX(LEFT_ALIGNMENT);
+            JTextArea lblSub = createWrappedArea(sub.toString(), StudioTheme.fontBodyBold(12), StudioTheme.COLOR_DUSTY_PINK_DARK);
             metaStack.add(lblSub);
         }
 
         if (g.getDeskripsi() != null && !g.getDeskripsi().isBlank()) {
             metaStack.add(Box.createVerticalStrut(6));
-            JLabel lblDesc = new JLabel(
-                    "<html><div style='width:580px;'>"
-                            + CardPaket.escapeHtml(g.getDeskripsi().trim()) + "</div></html>"
+            JTextArea lblDesc = createWrappedArea(
+                    g.getDeskripsi().trim(),
+                    StudioTheme.fontBody(13),
+                    StudioTheme.COLOR_TEXT_MUTED
             );
-            lblDesc.setFont(new Font("SansSerif", Font.PLAIN, 13));
-            lblDesc.setForeground(CardPaket.COLOR_MUTED_TEXT);
-            lblDesc.setAlignmentX(LEFT_ALIGNMENT);
             metaStack.add(lblDesc);
         }
 
-        RoundedButton btnTutup = new RoundedButton("Tutup", CardPaket.COLOR_DUSTY_PINK, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_DUSTY_PINK);
-        btnTutup.setHoverBackground(CardPaket.COLOR_DUSTY_PINK_DARK);
-        btnTutup.setHoverForeground(Color.WHITE);
-        btnTutup.setPreferredSize(new Dimension(108, 36));
+        RoundedButton btnTutup = StudioTheme.createAccentButton("Tutup");
+        btnTutup.setPreferredSize(new Dimension(110, 36));
         btnTutup.addActionListener(e -> dialog.dispose());
 
         JPanel btnWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
@@ -649,27 +701,22 @@ public class GaleriPage extends JFrame {
 
     private void renderMessageState(String heading, String message) {
         gridContainer.removeAll();
-        JPanel box = new JPanel();
-        box.setBackground(CardPaket.COLOR_WHITE);
-        box.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(CardPaket.COLOR_BORDER, 1, true),
-                new EmptyBorder(42, 36, 42, 36)
-        ));
+        JPanel box = StudioTheme.createCardPanel(null, new Insets(40, 32, 40, 32));
         box.setLayout(new BoxLayout(box, BoxLayout.Y_AXIS));
 
         JLabel lblHeading = new JLabel(heading, SwingConstants.CENTER);
-        lblHeading.setFont(new Font("Serif", Font.BOLD, 22));
-        lblHeading.setForeground(CardPaket.COLOR_DARK_TEXT);
+        lblHeading.setFont(StudioTheme.fontHeading(22));
+        lblHeading.setForeground(StudioTheme.COLOR_TEXT_DARK);
         lblHeading.setAlignmentX(CENTER_ALIGNMENT);
 
         JLabel lblMsg = new JLabel(
-                "<html><div style='text-align:center; width:440px;'>"
+                "<html><div style='text-align:center; width:400px;'>"
                         + CardPaket.escapeHtml(message).replace("\n", "<br>")
                         + "</div></html>",
                 SwingConstants.CENTER
         );
-        lblMsg.setFont(new Font("SansSerif", Font.PLAIN, 13));
-        lblMsg.setForeground(CardPaket.COLOR_MUTED_TEXT);
+        lblMsg.setFont(StudioTheme.fontBody(13));
+        lblMsg.setForeground(StudioTheme.COLOR_TEXT_MUTED);
         lblMsg.setAlignmentX(CENTER_ALIGNMENT);
 
         box.add(lblHeading);
@@ -694,6 +741,34 @@ public class GaleriPage extends JFrame {
         } else {
             new PaketFotoPage().setVisible(true);
         }
+    }
+
+    private RoundedButton createHeaderDarkButton(String text, int width) {
+        RoundedButton btn = new RoundedButton(
+                text,
+                StudioTheme.COLOR_CHARCOAL_SOFT,
+                StudioTheme.COLOR_TEXT_ON_DARK,
+                StudioTheme.COLOR_CHARCOAL_BORDER
+        );
+        btn.setHoverBackground(StudioTheme.COLOR_CHARCOAL_HOVER);
+        btn.setHoverForeground(StudioTheme.COLOR_WHITE);
+        btn.setPreferredSize(new Dimension(width, 36));
+        return btn;
+    }
+
+    private JTextArea createWrappedArea(String text, Font font, Color color) {
+        JTextArea area = new JTextArea(text != null ? text : "");
+        area.setFont(font);
+        area.setForeground(color);
+        area.setOpaque(false);
+        area.setEditable(false);
+        area.setFocusable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setBorder(null);
+        area.setAlignmentX(LEFT_ALIGNMENT);
+        area.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
+        return area;
     }
 
     /** Panel pratinjau gambar yang menjaga rasio aspek (contain fit) dengan placeholder loading/error. */
@@ -740,14 +815,14 @@ public class GaleriPage extends JFrame {
                 int availH = Math.max(1, getHeight() - pad * 2);
 
                 if (image == null) {
-                    g2.setColor(CardPaket.COLOR_MUTED_TEXT);
-                    g2.setFont(new Font("SansSerif", Font.PLAIN, 14));
+                    g2.setColor(StudioTheme.COLOR_TEXT_MUTED);
+                    g2.setFont(StudioTheme.fontBody(14));
                     String msg = loading
-                            ? "Memuat pratinjau gambar..."
-                            : (failed ? "Gagal memuat gambar: " : "Gambar tidak tersedia: ")
-                                    + (altText != null ? altText : "");
+                            ? "Memuat pratinjau foto..."
+                            : (failed ? "Foto belum tersedia untuk pratinjau (" : "Foto belum tersedia (")
+                                    + (altText != null ? altText : "FotoStudio") + ")";
                     int sw = g2.getFontMetrics().stringWidth(msg);
-                    g2.drawString(msg, (getWidth() - sw) / 2, getHeight() / 2);
+                    g2.drawString(msg, Math.max(12, (getWidth() - sw) / 2), getHeight() / 2);
                     return;
                 }
 
@@ -760,6 +835,35 @@ public class GaleriPage extends JFrame {
             } finally {
                 g2.dispose();
             }
+        }
+    }
+
+    /** Panel isi ScrollPane yang selalu mengikuti lebar viewport agar bebas clipping horizontal. */
+    private static final class ScrollableContentPanel extends JPanel implements Scrollable {
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return Math.max(48, visibleRect.height - 32);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
         }
     }
 

@@ -5,14 +5,11 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.Insets;
+import java.awt.GridLayout;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -32,26 +29,30 @@ import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JTextArea;
 import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
 
 /**
- * Komponen kartu reusable untuk menampilkan satu {@link PaketFoto}
- * dengan tema Soft Elegant (#F7F2EB, #FFFFFF, #D8A7A7, #292525, #77716F).
- * Dibuat secara programatik (tanpa file .form NetBeans).
+ * Komponen kartu reusable bergaya <b>Modern Elegant</b> untuk menampilkan satu {@link PaketFoto}.
+ * Menggunakan token warna {@link StudioTheme} dan pemuatan gambar asinkron ber-cache melalui
+ * {@link ImageCacheUtil}.
+ *
+ * <p>Dibuat secara programatik (tanpa file {@code .form} NetBeans).</p>
  */
 public class CardPaket extends JPanel {
 
-    public static final Color COLOR_CREAM = new Color(0xF7, 0xF2, 0xEB);
-    public static final Color COLOR_WHITE = new Color(0xFF, 0xFF, 0xFF);
-    public static final Color COLOR_DUSTY_PINK = new Color(0xD8, 0xA7, 0xA7);
-    public static final Color COLOR_DUSTY_PINK_DARK = new Color(0xC2, 0x8A, 0x8A);
-    public static final Color COLOR_DARK_TEXT = new Color(0x29, 0x25, 0x25);
-    public static final Color COLOR_MUTED_TEXT = new Color(0x77, 0x71, 0x6F);
-    public static final Color COLOR_BORDER = new Color(0xE8, 0xDF, 0xD6);
+    // Token kompatibilitas yang merujuk ke StudioTheme agar seluruh pemanggil lama tetap selaras
+    public static final Color COLOR_CREAM = StudioTheme.COLOR_CREAM;
+    public static final Color COLOR_WHITE = StudioTheme.COLOR_WHITE;
+    public static final Color COLOR_DUSTY_PINK = StudioTheme.COLOR_DUSTY_PINK;
+    public static final Color COLOR_DUSTY_PINK_DARK = StudioTheme.COLOR_DUSTY_PINK_DARK;
+    public static final Color COLOR_DARK_TEXT = StudioTheme.COLOR_TEXT_DARK;
+    public static final Color COLOR_MUTED_TEXT = StudioTheme.COLOR_TEXT_MUTED;
+    public static final Color COLOR_BORDER = StudioTheme.COLOR_BORDER;
 
     private static final int CARD_RADIUS = 16;
-    private static final int IMAGE_HEIGHT = 185;
+    private static final int IMAGE_HEIGHT = 200;
     private static final int MAX_PREVIEW_FACILITIES = 4;
 
     private boolean hovered = false;
@@ -60,42 +61,58 @@ public class CardPaket extends JPanel {
         setOpaque(false);
         setLayout(new BorderLayout(0, 0));
         setBorder(new EmptyBorder(14, 14, 16, 14));
-        setPreferredSize(new Dimension(320, 480));
-        setMinimumSize(new Dimension(260, 440));
+        setMinimumSize(new Dimension(220, 420));
 
-        // 1. Gambar Paket (asinkron + LRU cache, tidak memblokir EDT)
-        ImagePanel imagePanel = new ImagePanel(paket.getNamaPaket());
-        imagePanel.setPreferredSize(new Dimension(292, IMAGE_HEIGHT));
-        ImageCacheUtil.loadIntoImagePanel(paket.getGambarPath(), 420, 260, imagePanel);
+        String namaPaket = (paket != null && paket.getNamaPaket() != null && !paket.getNamaPaket().isBlank())
+                ? paket.getNamaPaket().trim()
+                : "Paket FotoStudio";
+        BigDecimal harga = paket != null ? paket.getHarga() : BigDecimal.ZERO;
+        int durasi = paket != null ? paket.getDurasiMenit() : 0;
+        int maksOrang = paket != null ? paket.getMaksOrang() : 1;
+        String deskripsi = paket != null ? paket.getDeskripsi() : null;
+        String fasilitasRaw = paket != null ? paket.getFasilitas() : null;
+        String gambarPath = paket != null ? paket.getGambarPath() : null;
+
+        // 1. Foto Paket Dominan di bagian atas kartu
+        ImagePanel imagePanel = new ImagePanel(namaPaket);
+        imagePanel.setPreferredSize(new Dimension(260, IMAGE_HEIGHT));
+        ImageCacheUtil.loadIntoImagePanel(gambarPath, 520, 360, imagePanel);
         add(imagePanel, BorderLayout.NORTH);
 
-        // 2. Konten Utama
+        // 2. Konten Utama (Hierarki: Nama -> Harga -> Meta -> Deskripsi -> Fasilitas)
         JPanel body = new JPanel();
         body.setOpaque(false);
         body.setLayout(new BoxLayout(body, BoxLayout.Y_AXIS));
-        body.setBorder(new EmptyBorder(14, 4, 12, 4));
+        body.setBorder(new EmptyBorder(14, 4, 14, 4));
 
-        JLabel lblNama = new JLabel(paket.getNamaPaket());
-        lblNama.setFont(new Font("SansSerif", Font.BOLD, 20));
-        lblNama.setForeground(COLOR_DARK_TEXT);
-        lblNama.setAlignmentX(LEFT_ALIGNMENT);
+        JTextArea txtNama = createWrappedText(namaPaket, StudioTheme.fontHeading(20), COLOR_DARK_TEXT);
+        body.add(txtNama);
+        body.add(Box.createVerticalStrut(4));
 
-        JLabel lblHarga = new JLabel(formatRupiah(paket.getHarga()));
-        lblHarga.setFont(new Font("SansSerif", Font.BOLD, 17));
+        JLabel lblHarga = new JLabel(formatRupiah(harga));
+        lblHarga.setFont(StudioTheme.fontBodyBold(18));
         lblHarga.setForeground(COLOR_DUSTY_PINK_DARK);
         lblHarga.setAlignmentX(LEFT_ALIGNMENT);
-
-        JLabel lblMeta = new JLabel(paket.getDurasiMenit() + " menit  •  Maks. " + paket.getMaksOrang() + " orang");
-        lblMeta.setFont(new Font("SansSerif", Font.PLAIN, 13));
-        lblMeta.setForeground(COLOR_MUTED_TEXT);
-        lblMeta.setAlignmentX(LEFT_ALIGNMENT);
-
-        body.add(lblNama);
-        body.add(Box.createVerticalStrut(4));
         body.add(lblHarga);
         body.add(Box.createVerticalStrut(6));
+
+        JLabel lblMeta = new JLabel(durasi + " menit  •  Maks. " + maksOrang + " orang");
+        lblMeta.setFont(StudioTheme.fontSmall(12));
+        lblMeta.setForeground(COLOR_MUTED_TEXT);
+        lblMeta.setAlignmentX(LEFT_ALIGNMENT);
         body.add(lblMeta);
-        body.add(Box.createVerticalStrut(12));
+
+        if (deskripsi != null && !deskripsi.isBlank()) {
+            body.add(Box.createVerticalStrut(8));
+            JTextArea txtDesc = createWrappedText(
+                    truncateText(deskripsi.trim(), 110),
+                    StudioTheme.fontSmall(12),
+                    COLOR_MUTED_TEXT
+            );
+            body.add(txtDesc);
+        }
+
+        body.add(Box.createVerticalStrut(10));
 
         // Daftar fasilitas ringkas
         JPanel fasilitasPanel = new JPanel();
@@ -107,58 +124,58 @@ public class CardPaket extends JPanel {
                 new EmptyBorder(10, 0, 0, 0)
         ));
 
-        List<String> fasilitasList = splitFasilitas(paket.getFasilitas());
-        int shown = Math.min(fasilitasList.size(), MAX_PREVIEW_FACILITIES);
-        for (int i = 0; i < shown; i++) {
-            JLabel item = new JLabel("<html><body style='width: 215px'>• " + escapeHtml(fasilitasList.get(i)) + "</body></html>");
-            item.setFont(new Font("SansSerif", Font.PLAIN, 12));
-            item.setForeground(COLOR_DARK_TEXT);
-            item.setAlignmentX(LEFT_ALIGNMENT);
-            fasilitasPanel.add(item);
-            fasilitasPanel.add(Box.createVerticalStrut(4));
-        }
-        if (fasilitasList.size() > MAX_PREVIEW_FACILITIES) {
-            JLabel more = new JLabel("+ " + (fasilitasList.size() - MAX_PREVIEW_FACILITIES) + " fasilitas lainnya");
-            more.setFont(new Font("SansSerif", Font.ITALIC, 12));
-            more.setForeground(COLOR_MUTED_TEXT);
-            more.setAlignmentX(LEFT_ALIGNMENT);
-            fasilitasPanel.add(more);
+        List<String> fasilitasList = splitFasilitas(fasilitasRaw);
+        if (fasilitasList.isEmpty()) {
+            JLabel emptyFas = new JLabel("Termasuk sesi foto studio profesional");
+            emptyFas.setFont(StudioTheme.fontSmall(12));
+            emptyFas.setForeground(COLOR_MUTED_TEXT);
+            emptyFas.setAlignmentX(LEFT_ALIGNMENT);
+            fasilitasPanel.add(emptyFas);
+        } else {
+            int shown = Math.min(fasilitasList.size(), MAX_PREVIEW_FACILITIES);
+            for (int i = 0; i < shown; i++) {
+                JTextArea item = createWrappedText("• " + fasilitasList.get(i), StudioTheme.fontBody(12), COLOR_DARK_TEXT);
+                fasilitasPanel.add(item);
+                fasilitasPanel.add(Box.createVerticalStrut(4));
+            }
+            if (fasilitasList.size() > MAX_PREVIEW_FACILITIES) {
+                JLabel more = new JLabel("+ " + (fasilitasList.size() - MAX_PREVIEW_FACILITIES) + " fasilitas lainnya");
+                more.setFont(new Font("SansSerif", Font.ITALIC, 12));
+                more.setForeground(COLOR_MUTED_TEXT);
+                more.setAlignmentX(LEFT_ALIGNMENT);
+                fasilitasPanel.add(more);
+            }
         }
 
         body.add(fasilitasPanel);
+        body.add(Box.createVerticalGlue());
         add(body, BorderLayout.CENTER);
 
-        // 3. Tombol Aksi
-        JPanel actions = new JPanel(new GridBagLayout());
+        // 3. Tombol Aksi Seimbang (tidak terpotong saat ukuran jendela berubah)
+        JPanel actions = new JPanel(new GridLayout(1, 2, 10, 0));
         actions.setOpaque(false);
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.weightx = 0.5;
-        gbc.insets = new Insets(0, 0, 0, 6);
 
-        RoundedButton btnDetail = new RoundedButton("Lihat Detail", COLOR_CREAM, COLOR_DARK_TEXT, COLOR_BORDER);
+        RoundedButton btnDetail = StudioTheme.createSecondaryButton("Lihat Detail");
+        btnDetail.setPreferredSize(new Dimension(110, 38));
         btnDetail.addActionListener(e -> {
-            if (onDetail != null) {
+            if (onDetail != null && paket != null) {
                 onDetail.accept(paket);
             }
         });
-        actions.add(btnDetail, gbc);
 
-        gbc.gridx = 1;
-        gbc.insets = new Insets(0, 6, 0, 0);
-        RoundedButton btnPesan = new RoundedButton("Booking", COLOR_DUSTY_PINK, COLOR_DARK_TEXT, COLOR_DUSTY_PINK);
-        btnPesan.setHoverBackground(COLOR_DUSTY_PINK_DARK);
-        btnPesan.setHoverForeground(COLOR_WHITE);
+        RoundedButton btnPesan = StudioTheme.createAccentButton("Booking");
+        btnPesan.setPreferredSize(new Dimension(110, 38));
         btnPesan.addActionListener(e -> {
-            if (onBook != null) {
+            if (onBook != null && paket != null) {
                 onBook.accept(paket);
             }
         });
-        actions.add(btnPesan, gbc);
 
+        actions.add(btnDetail);
+        actions.add(btnPesan);
         add(actions, BorderLayout.SOUTH);
 
-        addMouseListener(new MouseAdapter() {
+        MouseAdapter hoverListener = new MouseAdapter() {
             @Override
             public void mouseEntered(MouseEvent e) {
                 hovered = true;
@@ -170,7 +187,31 @@ public class CardPaket extends JPanel {
                 hovered = false;
                 repaint();
             }
-        });
+        };
+        addMouseListener(hoverListener);
+        imagePanel.addMouseListener(hoverListener);
+    }
+
+    private JTextArea createWrappedText(String text, Font font, Color color) {
+        JTextArea area = new JTextArea(text != null ? text : "");
+        area.setFont(font);
+        area.setForeground(color);
+        area.setOpaque(false);
+        area.setEditable(false);
+        area.setFocusable(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        area.setBorder(null);
+        area.setAlignmentX(LEFT_ALIGNMENT);
+        area.setMaximumSize(new Dimension(Integer.MAX_VALUE, Integer.MAX_VALUE));
+        return area;
+    }
+
+    private static String truncateText(String text, int maxLen) {
+        if (text == null || text.length() <= maxLen) {
+            return text != null ? text : "";
+        }
+        return text.substring(0, Math.max(0, maxLen - 3)).trim() + "...";
     }
 
     @Override
@@ -183,7 +224,7 @@ public class CardPaket extends JPanel {
             RoundRectangle2D shape = new RoundRectangle2D.Double(1, 1, w - 3, h - 3, CARD_RADIUS, CARD_RADIUS);
             g2.setColor(COLOR_WHITE);
             g2.fill(shape);
-            g2.setColor(hovered ? COLOR_DUSTY_PINK : COLOR_BORDER);
+            g2.setColor(hovered ? COLOR_DUSTY_PINK_DARK : COLOR_BORDER);
             g2.draw(shape);
         } finally {
             g2.dispose();
@@ -234,7 +275,7 @@ public class CardPaket extends JPanel {
 
     /**
      * Panel gambar dengan sudut membulat, scale crop proporsional (cover),
-     * serta dukungan placeholder LOADING dan FAILED.
+     * serta dukungan placeholder LOADING dan FAILED tanpa pernah menampilkan path file.
      */
     public static class ImagePanel extends JPanel {
 
@@ -251,7 +292,9 @@ public class CardPaket extends JPanel {
         public ImagePanel(String fallbackTitle) {
             this.image = null;
             this.state = LoadState.LOADING;
-            this.fallbackTitle = fallbackTitle != null ? fallbackTitle : "FotoStudio";
+            this.fallbackTitle = (fallbackTitle != null && !fallbackTitle.isBlank())
+                    ? fallbackTitle.trim()
+                    : "FotoStudio";
             setOpaque(false);
         }
 
@@ -259,7 +302,9 @@ public class CardPaket extends JPanel {
         public ImagePanel(BufferedImage image, String fallbackTitle) {
             this.image = image;
             this.state = image != null ? LoadState.LOADED : LoadState.FAILED;
-            this.fallbackTitle = fallbackTitle != null ? fallbackTitle : "FotoStudio";
+            this.fallbackTitle = (fallbackTitle != null && !fallbackTitle.isBlank())
+                    ? fallbackTitle.trim()
+                    : "FotoStudio";
             setOpaque(false);
         }
 
@@ -324,19 +369,22 @@ public class CardPaket extends JPanel {
                 } else {
                     g2.setColor(COLOR_CREAM);
                     g2.fillRect(0, 0, w, h);
-                    g2.setColor(COLOR_DUSTY_PINK);
+                    g2.setColor(StudioTheme.COLOR_DUSTY_PINK_SOFT);
                     g2.fillOval(w / 2 - 28, h / 2 - 42, 56, 56);
-                    g2.setColor(COLOR_DARK_TEXT);
-                    g2.setFont(new Font("Serif", Font.BOLD, 22));
+                    g2.setColor(StudioTheme.COLOR_CHARCOAL);
+                    g2.setFont(StudioTheme.fontDisplay(20));
                     FontMetrics fm = g2.getFontMetrics();
-                    g2.drawString("FS", w / 2 - fm.stringWidth("FS") / 2, h / 2 - 6);
-                    g2.setFont(new Font("SansSerif", Font.PLAIN, 12));
+                    g2.drawString("FS", w / 2 - fm.stringWidth("FS") / 2, h / 2 - 7);
+                    g2.setFont(StudioTheme.fontSmall(12));
                     g2.setColor(COLOR_MUTED_TEXT);
                     FontMetrics fmSub = g2.getFontMetrics();
                     String msg = state == LoadState.LOADING
-                            ? "Memuat gambar..."
-                            : fallbackTitle + " (gambar tidak ditemukan)";
-                    g2.drawString(msg, Math.max(8, (w - fmSub.stringWidth(msg)) / 2), h / 2 + 40);
+                            ? "Memuat foto..."
+                            : "Foto belum tersedia (" + fallbackTitle + ")";
+                    if (fmSub.stringWidth(msg) > w - 20) {
+                        msg = state == LoadState.LOADING ? "Memuat foto..." : "Foto belum tersedia";
+                    }
+                    g2.drawString(msg, Math.max(8, (w - fmSub.stringWidth(msg)) / 2), h / 2 + 38);
                 }
             } finally {
                 g2.dispose();
@@ -364,7 +412,7 @@ public class CardPaket extends JPanel {
             this.hoverBg = COLOR_BORDER;
             this.hoverFg = baseFg;
 
-            setFont(new Font("SansSerif", Font.BOLD, 13));
+            setFont(StudioTheme.fontBodyBold(13));
             setForeground(baseFg);
             setFocusPainted(false);
             setBorderPainted(false);
@@ -419,36 +467,9 @@ public class CardPaket extends JPanel {
     }
 
     /**
-     * Badge monogram FS kecil untuk header halaman pelanggan.
+     * Badge monogram FS kecil untuk header halaman pelanggan (tema terang).
      */
     public static JPanel createLogoBadge() {
-        JPanel badge = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        badge.setOpaque(false);
-
-        JLabel monogram = new JLabel("FS", SwingConstants.CENTER) {
-            @Override
-            protected void paintComponent(Graphics g) {
-                Graphics2D g2 = (Graphics2D) g.create();
-                try {
-                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    g2.setColor(COLOR_DUSTY_PINK);
-                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 12, 12);
-                } finally {
-                    g2.dispose();
-                }
-                super.paintComponent(g);
-            }
-        };
-        monogram.setFont(new Font("Serif", Font.BOLD, 18));
-        monogram.setForeground(COLOR_DARK_TEXT);
-        monogram.setPreferredSize(new Dimension(42, 42));
-
-        JLabel brand = new JLabel("FotoStudio");
-        brand.setFont(new Font("Serif", Font.BOLD, 24));
-        brand.setForeground(COLOR_DARK_TEXT);
-
-        badge.add(monogram);
-        badge.add(brand);
-        return badge;
+        return StudioTheme.createLogoBadge(false, "Capture Your Moment");
     }
 }
