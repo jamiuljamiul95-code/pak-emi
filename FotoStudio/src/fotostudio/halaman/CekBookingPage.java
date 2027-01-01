@@ -16,19 +16,24 @@ import Interface.RefundInterface.RefundItem;
 import Koneksi.Koneksi;
 import fotostudio.komponen.CardPaket;
 import fotostudio.komponen.CardPaket.RoundedButton;
+import fotostudio.komponen.StudioTheme;
 import java.awt.BorderLayout;
 import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
-import java.awt.event.WindowAdapter;
-import java.awt.event.WindowEvent;
+import java.awt.Window;
 import java.awt.geom.RoundRectangle2D;
 import java.math.BigDecimal;
 import java.sql.SQLException;
@@ -37,6 +42,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -48,23 +55,28 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.border.EmptyBorder;
+import javax.swing.text.DefaultCaret;
+import javax.swing.text.View;
 
 /**
- * Halaman Cek Booking Pelanggan dengan tema Soft Elegant.
- * Memvalidasi kode booking dan nomor HP ter-normalisasi secara bersamaan
+ * Panel Cek Booking Pelanggan (kartu {@code CEK_BOOKING} di {@link MainFrame}) dengan tema
+ * <b>Modern Elegant</b>. Memvalidasi kode booking dan nomor HP ter-normalisasi secara bersamaan
  * sehingga pelanggan tidak dapat melihat booking milik pelanggan lain.
  *
- * <p><b>Catatan NetBeans GUI Builder:</b> Form ini ditulis secara programatik
- * (belum memiliki metadata XML {@code .form}), sehingga belum dapat diedit
- * langsung melalui tab <i>Design</i> NetBeans.</p>
+ * <p><b>Catatan NetBeans GUI Builder:</b> Panel ini ditulis secara programatik
+ * (belum memiliki metadata XML {@code .form}).</p>
  */
-public class CekBookingPage extends JFrame {
+public class CekBookingPage extends JPanel {
 
     private static final String MSG_NOT_FOUND =
             "Data booking tidak ditemukan. Periksa kembali kode booking dan nomor HP Anda.";
+    private static final String MSG_PLACEHOLDER =
+            "Silakan masukkan kode booking dan nomor HP untuk menampilkan detail pesanan Anda.";
 
     private static final Color COLOR_ERROR = new Color(0xB8, 0x4A, 0x4A);
     private static final Color COLOR_ERROR_BG = new Color(0xFB, 0xEE, 0xEE);
@@ -77,80 +89,62 @@ public class CekBookingPage extends JFrame {
     private static final DateTimeFormatter FORMAT_JAM = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter FORMAT_DATETIME = DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm 'WITA'");
 
-    private final JFrame halamanSebelumnya;
+    private final JFrame hostFrame;
     private final BookingInterface bookingDao;
     private final PembayaranInterface pembayaranDao;
     private final RefundInterface refundDao;
+    private final Runnable onBack;
+    private final Consumer<Booking> paymentNavigator;
 
+    private final JScrollPane scrollPane;
     private final JTextField txtKodeBooking;
     private final JTextField txtNoHp;
     private final RoundedButton btnCari;
+    private final RoundedButton btnKembali;
     private final JLabel lblPesan;
     private final JPanel resultContainer;
 
+    private final AtomicLong searchGeneration = new AtomicLong(0L);
     private String lastKode = "";
     private String lastNoHp = "";
 
     public CekBookingPage() {
-        this(null, new BookingImple(), new PembayaranImple(), new RefundImple());
+        this(null, new BookingImple(), new PembayaranImple(), new RefundImple(), null, null);
     }
 
     public CekBookingPage(JFrame halamanSebelumnya) {
-        this(halamanSebelumnya, new BookingImple(), new PembayaranImple(), new RefundImple());
+        this(halamanSebelumnya, new BookingImple(), new PembayaranImple(), new RefundImple(), null, null);
     }
 
     public CekBookingPage(JFrame halamanSebelumnya, BookingInterface bookingDao, PembayaranInterface pembayaranDao) {
-        this(halamanSebelumnya, bookingDao, pembayaranDao, new RefundImple());
+        this(halamanSebelumnya, bookingDao, pembayaranDao, new RefundImple(), null, null);
     }
 
     public CekBookingPage(JFrame halamanSebelumnya, BookingInterface bookingDao,
                           PembayaranInterface pembayaranDao, RefundInterface refundDao) {
-        this.halamanSebelumnya = halamanSebelumnya;
+        this(halamanSebelumnya, bookingDao, pembayaranDao, refundDao, null, null);
+    }
+
+    public CekBookingPage(JFrame hostFrame, BookingInterface bookingDao, PembayaranInterface pembayaranDao,
+                          RefundInterface refundDao, Runnable onBack, Consumer<Booking> paymentNavigator) {
+        this.hostFrame = hostFrame;
         this.bookingDao = bookingDao != null ? bookingDao : new BookingImple();
         this.pembayaranDao = pembayaranDao != null ? pembayaranDao : new PembayaranImple();
         this.refundDao = refundDao != null ? refundDao : new RefundImple();
+        this.onBack = onBack;
+        this.paymentNavigator = paymentNavigator;
 
-        setTitle("FotoStudio — Cek Status Booking");
-        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
-        setMinimumSize(new Dimension(740, 620));
-        setSize(980, 740);
-        setLocationRelativeTo(halamanSebelumnya);
+        setLayout(new BorderLayout());
+        setBackground(CardPaket.COLOR_CREAM);
 
-        addWindowListener(new WindowAdapter() {
-            @Override
-            public void windowClosing(WindowEvent e) {
-                kembali();
-            }
-        });
-
-        JPanel root = new JPanel(new BorderLayout());
-        root.setBackground(CardPaket.COLOR_CREAM);
-        setContentPane(root);
-
-        // Header
-        JPanel header = new JPanel(new BorderLayout());
-        header.setBackground(CardPaket.COLOR_WHITE);
-        header.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createMatteBorder(0, 0, 1, 0, CardPaket.COLOR_BORDER),
-                new EmptyBorder(14, 28, 14, 28)
-        ));
-        header.add(CardPaket.createLogoBadge(), BorderLayout.WEST);
-
-        RoundedButton btnKembali = new RoundedButton(
-                "← Kembali ke Daftar Paket",
-                CardPaket.COLOR_CREAM,
-                CardPaket.COLOR_DARK_TEXT,
-                CardPaket.COLOR_BORDER
-        );
-        btnKembali.setPreferredSize(new Dimension(210, 36));
-        btnKembali.addActionListener(e -> kembali());
-        header.add(btnKembali, BorderLayout.EAST);
-        root.add(header, BorderLayout.NORTH);
-
-        // Konten utama
-        JPanel content = new JPanel(new BorderLayout(0, 18));
+        // Konten utama mengikuti lebar viewport agar responsif di MainFrame
+        ScrollableContentPanel content = new ScrollableContentPanel();
+        content.setLayout(new BorderLayout(0, 18));
         content.setBackground(CardPaket.COLOR_CREAM);
         content.setBorder(new EmptyBorder(24, 28, 30, 28));
+
+        JPanel introRow = new JPanel(new BorderLayout(16, 8));
+        introRow.setOpaque(false);
 
         JPanel intro = new JPanel();
         intro.setOpaque(false);
@@ -161,17 +155,28 @@ public class CekBookingPage extends JFrame {
         title.setForeground(CardPaket.COLOR_DARK_TEXT);
         title.setAlignmentX(LEFT_ALIGNMENT);
 
-        JLabel subtitle = new JLabel(
-                "Masukkan kode booking dan nomor HP yang digunakan saat memesan untuk melihat status atau melanjutkan pembayaran DP."
+        JTextArea subtitle = createWrappedArea(
+                "Masukkan kode booking dan nomor HP yang digunakan saat memesan untuk melihat status atau melanjutkan pembayaran DP.",
+                new Font("SansSerif", Font.PLAIN, 14),
+                CardPaket.COLOR_MUTED_TEXT
         );
-        subtitle.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        subtitle.setForeground(CardPaket.COLOR_MUTED_TEXT);
-        subtitle.setAlignmentX(LEFT_ALIGNMENT);
 
         intro.add(title);
         intro.add(Box.createVerticalStrut(4));
         intro.add(subtitle);
-        content.add(intro, BorderLayout.NORTH);
+        introRow.add(intro, BorderLayout.CENTER);
+
+        btnKembali = StudioTheme.createSecondaryButton("← Kembali ke Beranda");
+        btnKembali.setPreferredSize(new Dimension(180, 38));
+        btnKembali.addActionListener(e -> kembali());
+        btnKembali.setVisible(onBack != null || hostFrame != null);
+
+        JPanel backWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 4));
+        backWrap.setOpaque(false);
+        backWrap.add(btnKembali);
+        introRow.add(backWrap, BorderLayout.EAST);
+
+        content.add(introRow, BorderLayout.NORTH);
 
         JPanel centerStack = new JPanel();
         centerStack.setOpaque(false);
@@ -250,7 +255,7 @@ public class CekBookingPage extends JFrame {
         resultContainer = new JPanel(new BorderLayout());
         resultContainer.setOpaque(false);
         resultContainer.setAlignmentX(LEFT_ALIGNMENT);
-        renderPlaceholder("Silakan masukkan kode booking dan nomor HP untuk menampilkan detail pesanan Anda.");
+        renderPlaceholder(MSG_PLACEHOLDER);
         centerStack.add(resultContainer);
 
         JPanel topAlign = new JPanel(new BorderLayout());
@@ -258,12 +263,37 @@ public class CekBookingPage extends JFrame {
         topAlign.add(centerStack, BorderLayout.NORTH);
         content.add(topAlign, BorderLayout.CENTER);
 
-        JScrollPane scrollPane = new JScrollPane(content);
+        scrollPane = new JScrollPane(content);
         scrollPane.setBorder(null);
         scrollPane.getViewport().setBackground(CardPaket.COLOR_CREAM);
         scrollPane.getVerticalScrollBar().setUnitIncrement(16);
         scrollPane.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
-        root.add(scrollPane, BorderLayout.CENTER);
+        add(scrollPane, BorderLayout.CENTER);
+    }
+
+    /**
+     * Mengosongkan input, hasil pencarian, status validasi, dan pesan saat halaman dibuka ulang dari navbar.
+     */
+    public void resetState() {
+        searchGeneration.incrementAndGet();
+        lastKode = "";
+        lastNoHp = "";
+        txtKodeBooking.setText("");
+        txtNoHp.setText("");
+        btnCari.setEnabled(true);
+        btnCari.setText("Cari Booking");
+        lblPesan.setForeground(COLOR_ERROR);
+        lblPesan.setText(" ");
+        renderPlaceholder(MSG_PLACEHOLDER);
+        scrollToTop();
+    }
+
+    /** Menggulirkan tampilan Cek Booking kembali ke posisi paling atas. */
+    public void scrollToTop() {
+        SwingUtilities.invokeLater(() -> {
+            scrollPane.getViewport().setViewPosition(new Point(0, 0));
+            scrollPane.getVerticalScrollBar().setValue(0);
+        });
     }
 
     /**
@@ -300,6 +330,7 @@ public class CekBookingPage extends JFrame {
     }
 
     private void jalankanPencarian(String kodeBooking, String normalizedHp) {
+        final long currentGen = searchGeneration.incrementAndGet();
         btnCari.setEnabled(false);
         btnCari.setText("Mencari...");
         lblPesan.setForeground(CardPaket.COLOR_MUTED_TEXT);
@@ -322,6 +353,9 @@ public class CekBookingPage extends JFrame {
 
             @Override
             protected void done() {
+                if (currentGen != searchGeneration.get()) {
+                    return;
+                }
                 btnCari.setEnabled(true);
                 btnCari.setText("Cari Booking");
                 try {
@@ -597,9 +631,10 @@ public class CekBookingPage extends JFrame {
     }
 
     private void bukaDialogAjukanPembatalan(Booking booking) {
-        JDialog dialog = new JDialog(this, "Ajukan Pembatalan Booking", true);
+        JFrame owner = resolveHostFrame();
+        JDialog dialog = new JDialog(owner, "Ajukan Pembatalan Booking", true);
         dialog.setSize(490, 340);
-        dialog.setLocationRelativeTo(this);
+        dialog.setLocationRelativeTo(owner != null ? owner : this);
         dialog.setResizable(false);
 
         JPanel root = new JPanel(new BorderLayout(0, 14));
@@ -687,7 +722,7 @@ public class CekBookingPage extends JFrame {
                         get();
                         dialog.dispose();
                         JOptionPane.showMessageDialog(
-                                CekBookingPage.this,
+                                resolveDialogParent(),
                                 "Pengajuan pembatalan untuk booking " + booking.getKodeBooking()
                                         + " berhasil dikirim dan sedang menunggu keputusan admin.\n"
                                         + "Slot jadwal Anda tetap terkunci selama proses peninjauan.",
@@ -721,21 +756,42 @@ public class CekBookingPage extends JFrame {
     }
 
     private void bukaPembayaran(Booking booking) {
-        PembayaranPage page = new PembayaranPage(booking, this);
-        setVisible(false);
+        if (paymentNavigator != null) {
+            paymentNavigator.accept(booking);
+            return;
+        }
+        JFrame owner = resolveHostFrame();
+        PembayaranPage page = new PembayaranPage(booking, owner);
+        if (owner != null) {
+            owner.setVisible(false);
+        }
         page.setVisible(true);
     }
 
     private void kembali() {
-        if (halamanSebelumnya != null) {
-            halamanSebelumnya.setVisible(true);
-            if (halamanSebelumnya instanceof MainFrame frame) {
-                frame.refreshActivePackages();
-            }
-        } else {
-            new MainFrame().setVisible(true);
+        if (onBack != null) {
+            onBack.run();
+            return;
         }
-        dispose();
+        JFrame owner = resolveHostFrame();
+        if (owner instanceof MainFrame frame) {
+            frame.showBeranda();
+        } else if (owner != null) {
+            owner.setVisible(true);
+        }
+    }
+
+    private JFrame resolveHostFrame() {
+        if (hostFrame != null) {
+            return hostFrame;
+        }
+        Window win = SwingUtilities.getWindowAncestor(this);
+        return win instanceof JFrame jf ? jf : null;
+    }
+
+    private Component resolveDialogParent() {
+        JFrame owner = resolveHostFrame();
+        return owner != null ? owner : this;
     }
 
     private JPanel createActionButtonsRow(String secondaryLabel, Runnable secondaryAction,
@@ -780,17 +836,21 @@ public class CekBookingPage extends JFrame {
                 new EmptyBorder(12, 16, 12, 16)
         ));
         box.setAlignmentX(LEFT_ALIGNMENT);
-        box.setMaximumSize(new Dimension(Integer.MAX_VALUE, 120));
 
-        JLabel lbl = new JLabel(
-                "<html><body style='width:620px;'>"
-                        + CardPaket.escapeHtml(message).replace("\n", "<br>")
-                        + "</body></html>"
-        );
-        lbl.setFont(new Font("SansSerif", Font.BOLD, 13));
-        lbl.setForeground(fg);
-        box.add(lbl, BorderLayout.CENTER);
+        JTextArea area = createWrappedArea(message, new Font("SansSerif", Font.BOLD, 13), fg);
+        box.add(area, BorderLayout.CENTER);
         return box;
+    }
+
+    private JTextArea createWrappedArea(String text, Font font, Color color) {
+        WrappedTextArea area = new WrappedTextArea(240);
+        if (area.getCaret() instanceof DefaultCaret caret) {
+            caret.setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
+        }
+        area.setText(text != null ? text : "");
+        area.setFont(font);
+        area.setForeground(color);
+        return area;
     }
 
     private void addDetailPair(JPanel grid, int row, String k1, String v1, String k2, String v2) {
@@ -943,6 +1003,114 @@ public class CekBookingPage extends JFrame {
                 g2.dispose();
             }
             super.paintComponent(g);
+        }
+    }
+
+    private static final class WrappedTextArea extends JTextArea {
+
+        private final int defaultWrapWidth;
+        private int lastMeasuredWidth = -1;
+        private boolean measuring = false;
+        private boolean revalidateScheduled = false;
+
+        WrappedTextArea(int defaultWrapWidth) {
+            super();
+            this.defaultWrapWidth = Math.max(80, defaultWrapWidth);
+            setOpaque(false);
+            setEditable(false);
+            setFocusable(false);
+            setLineWrap(true);
+            setWrapStyleWord(true);
+            setBorder(null);
+            setAlignmentX(LEFT_ALIGNMENT);
+        }
+
+        @Override
+        public void revalidate() {
+            if (!measuring) {
+                super.revalidate();
+            }
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int targetW = getWidth() > 0 ? getWidth() : defaultWrapWidth;
+            Insets ins = getInsets();
+            float innerW = Math.max(40f, (float) (targetW - ins.left - ins.right));
+
+            FontMetrics fm = getFontMetrics(getFont());
+            int minLineH = fm != null ? fm.getHeight() : 16;
+            int prefH;
+
+            measuring = true;
+            try {
+                View rootView = getUI().getRootView(this);
+                rootView.setSize(innerW, Float.MAX_VALUE);
+                prefH = (int) Math.ceil(rootView.getPreferredSpan(View.Y_AXIS)) + ins.top + ins.bottom + 2;
+            } finally {
+                measuring = false;
+            }
+
+            prefH = Math.max(prefH, minLineH + ins.top + ins.bottom);
+            return new Dimension(Math.min(targetW, defaultWrapWidth), prefH);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(Math.min(40, pref.width), pref.height);
+        }
+
+        @Override
+        public Dimension getMaximumSize() {
+            Dimension pref = getPreferredSize();
+            return new Dimension(Integer.MAX_VALUE, pref.height);
+        }
+
+        @Override
+        public void setBounds(int x, int y, int width, int height) {
+            super.setBounds(x, y, width, height);
+            if (width > 0 && width != lastMeasuredWidth) {
+                lastMeasuredWidth = width;
+                if (!revalidateScheduled) {
+                    revalidateScheduled = true;
+                    SwingUtilities.invokeLater(() -> {
+                        revalidateScheduled = false;
+                        Container parent = getParent();
+                        if (parent != null) {
+                            revalidate();
+                        }
+                    });
+                }
+            }
+        }
+    }
+
+    private static final class ScrollableContentPanel extends JPanel implements Scrollable {
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return 16;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(Rectangle visibleRect, int orientation, int direction) {
+            return Math.max(48, visibleRect.height - 32);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
         }
     }
 }

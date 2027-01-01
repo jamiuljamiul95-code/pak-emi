@@ -136,7 +136,9 @@ public class PembayaranPage extends JFrame {
         ));
         header.add(CardPaket.createLogoBadge(), BorderLayout.WEST);
 
-        String labelKembali = (halamanDaftarPaket instanceof CekBookingPage)
+        boolean fromCekBooking = (halamanDaftarPaket instanceof MainFrame mf
+                && MainFrame.CARD_CEK_BOOKING.equals(mf.getCurrentCard()));
+        String labelKembali = fromCekBooking
                 ? "← Kembali ke Cek Booking"
                 : "← Kembali ke Daftar Paket";
         RoundedButton btnKembaliHeader = new RoundedButton(
@@ -456,7 +458,9 @@ public class PembayaranPage extends JFrame {
         actions.setOpaque(false);
         actions.setAlignmentX(LEFT_ALIGNMENT);
 
-        String labelSelesai = (halamanDaftarPaket instanceof CekBookingPage)
+        boolean fromCekBooking = (halamanDaftarPaket instanceof MainFrame mf
+                && MainFrame.CARD_CEK_BOOKING.equals(mf.getCurrentCard()));
+        String labelSelesai = fromCekBooking
                 ? "Kembali ke Cek Booking"
                 : "Kembali ke Daftar Paket";
         btnSelesai = new RoundedButton(labelSelesai, CardPaket.COLOR_WHITE, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_BORDER);
@@ -672,9 +676,11 @@ public class PembayaranPage extends JFrame {
         if (halamanDaftarPaket != null) {
             halamanDaftarPaket.setVisible(true);
             if (halamanDaftarPaket instanceof MainFrame frame) {
-                frame.refreshActivePackages();
-            } else if (halamanDaftarPaket instanceof CekBookingPage cekPage) {
-                cekPage.muatUlangPencarian();
+                if (MainFrame.CARD_CEK_BOOKING.equals(frame.getCurrentCard())) {
+                    frame.getCekBookingPage().muatUlangPencarian();
+                } else {
+                    frame.refreshActivePackages();
+                }
             }
         } else {
             new MainFrame().setVisible(true);

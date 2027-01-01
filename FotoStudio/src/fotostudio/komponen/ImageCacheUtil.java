@@ -464,11 +464,15 @@ public final class ImageCacheUtil {
         }
 
         // 2. Cek folder uploads dari konfigurasi Koneksi jika path mengarah ke uploads/...
-        if (rel.startsWith("uploads/")) {
+        String uploadsRel = rel.startsWith("uploads/")
+                ? rel.substring("uploads/".length())
+                : (strippedProjectPrefix != null && strippedProjectPrefix.startsWith("uploads/")
+                        ? strippedProjectPrefix.substring("uploads/".length())
+                        : null);
+        if (uploadsRel != null) {
             try {
                 Path uploadsDir = Koneksi.getUploadsDir();
-                String sub = rel.substring("uploads/".length());
-                Path candidate = uploadsDir.resolve(sub).normalize();
+                Path candidate = uploadsDir.resolve(uploadsRel).normalize();
                 if (candidate.startsWith(uploadsDir) && Files.isRegularFile(candidate)) {
                     return candidate;
                 }

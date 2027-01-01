@@ -1,8 +1,12 @@
 package fotostudio.halaman;
 
+import Entity.Booking;
 import Entity.PaketFoto;
+import Imple.BookingImple;
 import Imple.GaleriImple;
 import Imple.PaketFotoImple;
+import Imple.PembayaranImple;
+import Imple.RefundImple;
 import Interface.GaleriInterface;
 import Interface.PaketFotoInterface;
 import fotostudio.komponen.CardPaket.RoundedButton;
@@ -28,17 +32,19 @@ import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
 
 /**
- * Jendela utama aplikasi pelanggan FotoStudio berbasis {@link CardLayout} dengan dua kartu:
- * {@code BERANDA} ({@link PaketFotoPage}) dan {@code GALERI} ({@link GaleriPage}).
+ * Jendela utama aplikasi pelanggan FotoStudio berbasis {@link CardLayout} dengan tiga kartu:
+ * {@code BERANDA} ({@link PaketFotoPage}), {@code GALERI} ({@link GaleriPage}),
+ * dan {@code CEK_BOOKING} ({@link CekBookingPage}).
  *
  * <p>Bertanggung jawab mengelola Navbar Charcoal persisten, perpindahan kartu, ukuran dan
- * status maximized jendela, serta menjaga siklus hidup jendela lama ({@link CekBookingPage},
- * {@link BookingPage}, {@link LoginAdmin}) tanpa membuat ulang {@code MainFrame}.</p>
+ * status maximized jendela, serta menjaga siklus hidup jendela lama ({@link BookingPage},
+ * {@link PembayaranPage}, {@link LoginAdmin}) tanpa membuat ulang {@code MainFrame}.</p>
  */
 public class MainFrame extends JFrame {
 
     public static final String CARD_BERANDA = "BERANDA";
     public static final String CARD_GALERI = "GALERI";
+    public static final String CARD_CEK_BOOKING = "CEK_BOOKING";
 
     private final Consumer<PaketFoto> bookingNavigator;
     private final JPanel navbar;
@@ -52,6 +58,7 @@ public class MainFrame extends JFrame {
     private final JPanel cardContainer;
     private final PaketFotoPage berandaPage;
     private final GaleriPage galeriPage;
+    private final CekBookingPage cekBookingPage;
 
     private String currentCard = CARD_BERANDA;
     private boolean lastWideNavbar = true;
@@ -105,7 +112,7 @@ public class MainFrame extends JFrame {
         navGaleri.addActionListener(e -> showGaleri());
 
         navCekBooking = new NavTabButton("Cek Booking");
-        navCekBooking.addActionListener(e -> bukaCekBooking());
+        navCekBooking.addActionListener(e -> showCekBooking());
 
         navCenter.add(navBeranda);
         navCenter.add(navPaket);
@@ -131,7 +138,7 @@ public class MainFrame extends JFrame {
 
         root.add(navbar, BorderLayout.NORTH);
 
-        // === CONTAINER CARDLAYOUT (HANYA BERANDA & GALERI) ===
+        // === CONTAINER CARDLAYOUT (BERANDA, GALERI, CEK_BOOKING) ===
         cardLayout = new CardLayout();
         cardContainer = new JPanel(cardLayout);
         cardContainer.setBackground(StudioTheme.COLOR_CREAM);
@@ -146,9 +153,18 @@ public class MainFrame extends JFrame {
                 galeriDao != null ? galeriDao : new GaleriImple(),
                 this::showBeranda
         );
+        cekBookingPage = new CekBookingPage(
+                this,
+                new BookingImple(),
+                new PembayaranImple(),
+                new RefundImple(),
+                this::showBeranda,
+                this::openPembayaranFromCekBooking
+        );
 
         cardContainer.add(berandaPage, CARD_BERANDA);
         cardContainer.add(galeriPage, CARD_GALERI);
+        cardContainer.add(cekBookingPage, CARD_CEK_BOOKING);
         root.add(cardContainer, BorderLayout.CENTER);
 
         addComponentListener(new ComponentAdapter() {
@@ -197,6 +213,19 @@ public class MainFrame extends JFrame {
     }
 
     /**
+     * Menampilkan kartu Cek Booking, membersihkan input/hasil pencarian sebelumnya,
+     * dan menggulirkan halaman ke posisi paling atas.
+     */
+    public void showCekBooking() {
+        currentCard = CARD_CEK_BOOKING;
+        setTitle("FotoStudio — Cek Status Booking");
+        setActiveNav(navCekBooking);
+        cekBookingPage.resetState();
+        cardLayout.show(cardContainer, CARD_CEK_BOOKING);
+        cekBookingPage.scrollToTop();
+    }
+
+    /**
      * Memuat ulang daftar paket foto aktif pada kartu Beranda.
      */
     public void refreshActivePackages() {
@@ -217,6 +246,20 @@ public class MainFrame extends JFrame {
         bookingPage.setVisible(true);
     }
 
+    /**
+     * Membuka halaman {@link PembayaranPage} dari panel Cek Booking sambil menjaga
+     * {@code MainFrame} tetap utuh pada kartu {@code CEK_BOOKING}.
+     */
+    public void openPembayaranFromCekBooking(Booking booking) {
+        if (booking == null) {
+            return;
+        }
+        currentCard = CARD_CEK_BOOKING;
+        PembayaranPage page = new PembayaranPage(booking, this);
+        setVisible(false);
+        page.setVisible(true);
+    }
+
     public PaketFotoPage getBerandaPage() {
         return berandaPage;
     }
@@ -225,14 +268,12 @@ public class MainFrame extends JFrame {
         return galeriPage;
     }
 
-    public String getCurrentCard() {
-        return currentCard;
+    public CekBookingPage getCekBookingPage() {
+        return cekBookingPage;
     }
 
-    private void bukaCekBooking() {
-        CekBookingPage page = new CekBookingPage(this);
-        setVisible(false);
-        page.setVisible(true);
+    public String getCurrentCard() {
+        return currentCard;
     }
 
     private void bukaLoginAdmin() {
