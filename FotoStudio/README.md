@@ -45,10 +45,14 @@ FotoStudio/
 
 ### 2. Siapkan Konfigurasi Koneksi
 1. Salin `FotoStudio/config.properties.example` menjadi `FotoStudio/config.properties`.
-2. Sesuaikan `db.host`, `db.port`, `db.user`, dan `db.password` dengan MySQL XAMPP Anda (default XAMPP: user `root`, password kosong).
-3. Anda juga dapat menimpa konfigurasi menggunakan environment variable: `FOTOSTUDIO_DB_HOST`, `FOTOSTUDIO_DB_PORT`, `FOTOSTUDIO_DB_NAME`, `FOTOSTUDIO_DB_USER`, `FOTOSTUDIO_DB_PASSWORD`.
+2. Sesuaikan `db.host`, `db.port`, `db.user`, `db.password`, serta opsi opsional `db.useSSL` (`false` untuk localhost XAMPP, `true` untuk server dengan TLS) dan `db.allowPublicKeyRetrieval` dengan MySQL/MariaDB Anda.
+3. File `config.properties`, isi folder `uploads/` (selain `.gitkeep`), dan `backups/` sudah diabaikan oleh `.gitignore` agar kredensial dan data lokal tidak ikut ter-push ke GitHub.
+4. Anda juga dapat menimpa konfigurasi menggunakan environment variable: `FOTOSTUDIO_DB_HOST`, `FOTOSTUDIO_DB_PORT`, `FOTOSTUDIO_DB_NAME`, `FOTOSTUDIO_DB_USER`, `FOTOSTUDIO_DB_PASSWORD`, `FOTOSTUDIO_DB_USE_SSL`, `FOTOSTUDIO_DB_ALLOW_PUBLIC_KEY`.
 
-### 3. Buka Project di Apache NetBeans IDE 31
+### 3. Gambar Placeholder Data Demonstrasi
+12 file gambar placeholder yang cocok dengan path di `database/fotostudio_db.sql` telah dibuat di `uploads/galeri/`, `uploads/konsep/`, dan `uploads/pembayaran/`. Karena isi `uploads/` masuk daftar `.gitignore`, gambar lokal tersebut tidak ikut ter-push ke GitHub—Anda dapat menggantinya dengan foto studio asli kapan saja.
+
+### 4. Buka Project di Apache NetBeans IDE 31
 1. Buka NetBeans 31 → **File → New Project → Java with Ant → Java Application** (atau *Java Project with Existing Sources*).
 2. Beri nama project `FotoStudio`, arahkan lokasi ke folder `FotoStudio/`, dan pastikan **Source Package Folders** menunjuk ke `FotoStudio/src`.
 3. Pilih JDK **25** pada *Project Properties → Libraries → Java Platform*.

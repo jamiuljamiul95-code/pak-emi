@@ -1,0 +1,26 @@
+# Git ignore lokal jika folder FotoStudio dijadikan root repository terpisah
+
+# Konfigurasi rahasia & kredensial database JDBC
+config.properties
+*.secret.properties
+*.local.properties
+!config.properties.example
+.env*
+!.env.example
+
+# Artefak build & file lokal Apache NetBeans
+build/
+dist/
+nbproject/private/
+*.class
+*.log
+.DS_Store
+
+# Isi folder penyimpanan lokal & backup (pertahankan struktur folder .gitkeep)
+uploads/**
+!uploads/**/
+!uploads/**/.gitkeep
+backups/**
+!backups/.gitkeep
+*.sql.bak
+*.dump

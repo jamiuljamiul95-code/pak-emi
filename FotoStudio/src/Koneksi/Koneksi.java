@@ -60,13 +60,15 @@ public final class Koneksi {
         String port = getSetting("FOTOSTUDIO_DB_PORT", "db.port", "3306");
         String dbName = getSetting("FOTOSTUDIO_DB_NAME", "db.name", "fotostudio_db");
         String timezone = getSetting("FOTOSTUDIO_DB_TIMEZONE", "db.timezone", "Asia/Jakarta");
+        String useSsl = getSetting("FOTOSTUDIO_DB_USE_SSL", "db.useSSL", "false");
+        String allowPublicKey = getSetting("FOTOSTUDIO_DB_ALLOW_PUBLIC_KEY", "db.allowPublicKeyRetrieval", "true");
 
         return "jdbc:mysql://" + host + ":" + port + "/" + dbName
                 + "?useUnicode=true"
                 + "&characterEncoding=UTF-8"
                 + "&serverTimezone=" + timezone
-                + "&allowPublicKeyRetrieval=true"
-                + "&useSSL=false";
+                + "&allowPublicKeyRetrieval=" + allowPublicKey
+                + "&useSSL=" + useSsl;
     }
 
     /**

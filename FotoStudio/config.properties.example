@@ -7,6 +7,8 @@ db.name=fotostudio_db
 db.user=root
 db.password=
 db.timezone=Asia/Jakarta
+db.useSSL=false
+db.allowPublicKeyRetrieval=true
 
 # Lokasi folder penyimpanan file lokal relatif terhadap root project
 storage.uploads.dir=uploads

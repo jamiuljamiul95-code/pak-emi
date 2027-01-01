@@ -6,3 +6,33 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Konfigurasi rahasia & kredensial database JDBC
+config.properties
+**/config.properties
+*.secret.properties
+*.local.properties
+!config.properties.example
+!**/config.properties.example
+
+# Artefak build & file lokal Apache NetBeans
+FotoStudio/build/
+FotoStudio/dist/
+FotoStudio/nbproject/private/
+*.class
+*.jar
+!FotoStudio/lib/*.jar
+
+# Isi folder penyimpanan lokal & backup (pertahankan struktur folder .gitkeep)
+FotoStudio/uploads/**
+!FotoStudio/uploads/**/
+!FotoStudio/uploads/**/.gitkeep
+FotoStudio/backups/**
+!FotoStudio/backups/.gitkeep
+uploads/**
+!uploads/**/
+!uploads/**/.gitkeep
+backups/**
+!backups/.gitkeep
+*.sql.bak
+*.dump
