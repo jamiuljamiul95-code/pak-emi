@@ -62,7 +62,26 @@ public class CardPaket extends JPanel {
 
     private boolean hovered = false;
 
+    private boolean rekomendasi;
+
+    @Override
+    protected void paintChildren(java.awt.Graphics g) {
+        super.paintChildren(g);
+        if (!rekomendasi) {
+            return;
+        }
+        java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+        g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setColor(StudioTheme.COLOR_CHARCOAL);
+        g2.fillRoundRect(24, 24, 112, 26, 26, 26);
+        g2.setColor(java.awt.Color.WHITE);
+        g2.setFont(StudioTheme.fontBodyBold(11));
+        g2.drawString("Rekomendasi", 44, 41);
+        g2.dispose();
+    }
+
     public CardPaket(PaketFoto paket, Consumer<PaketFoto> onDetail, Consumer<PaketFoto> onBook) {
+        rekomendasi = "Standard".equalsIgnoreCase(paket.getNamaPaket());
         setOpaque(false);
         setLayout(new BorderLayout(0, 0));
         setBorder(new EmptyBorder(14, 14, 16, 14));
@@ -489,6 +508,7 @@ public class CardPaket extends JPanel {
         private Color hoverBg;
         private Color hoverFg;
         private boolean isHovered = false;
+        private int arc = 10;
 
         public RoundedButton(String text, Color baseBg, Color baseFg, Color borderColor) {
             super(text);
@@ -525,6 +545,10 @@ public class CardPaket extends JPanel {
             });
         }
 
+        public void setArc(int arc) {
+            this.arc = arc;
+        }
+
         public void setHoverBackground(Color hoverBg) {
             this.hoverBg = hoverBg;
         }
@@ -538,7 +562,7 @@ public class CardPaket extends JPanel {
             Graphics2D g2 = (Graphics2D) g.create();
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                RoundRectangle2D shape = new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+                RoundRectangle2D shape = new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, arc, arc);
                 Color bg = !isEnabled() ? COLOR_CREAM : (isHovered ? hoverBg : baseBg);
                 Color border = !isEnabled() ? COLOR_BORDER : (isHovered ? hoverBg : borderColor);
                 g2.setColor(bg);

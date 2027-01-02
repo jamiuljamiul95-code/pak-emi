@@ -162,8 +162,6 @@ public class PaketFotoPage extends JPanel {
         heroSectionWrap.setOpaque(false);
         heroSectionWrap.setBorder(new EmptyBorder(24, 32, 16, 32));
 
-        heroCard = StudioTheme.createCardPanel(new GridBagLayout(), new Insets(26, 30, 26, 30));
-
         JPanel heroLeft = new JPanel();
         heroLeft.setOpaque(false);
         heroLeft.setLayout(new BoxLayout(heroLeft, BoxLayout.Y_AXIS));
@@ -185,8 +183,12 @@ public class PaketFotoPage extends JPanel {
         heroCtaRow.setOpaque(false);
         heroCtaRow.setAlignmentX(LEFT_ALIGNMENT);
 
-        RoundedButton btnPesanSekarang = StudioTheme.createAccentButton("Pesan Sekarang");
-        btnPesanSekarang.setPreferredSize(new Dimension(176, 42));
+        RoundedButton btnPesanSekarang = new RoundedButton("Pesan Sekarang  \u2192",
+                StudioTheme.COLOR_CHARCOAL, Color.WHITE, StudioTheme.COLOR_CHARCOAL);
+        btnPesanSekarang.setHoverBackground(StudioTheme.COLOR_DUSTY_PINK_DARK);
+        btnPesanSekarang.setHoverForeground(Color.WHITE);
+        btnPesanSekarang.setArc(42);
+        btnPesanSekarang.setPreferredSize(new Dimension(196, 44));
         btnPesanSekarang.setFont(StudioTheme.fontBodyBold(14));
         btnPesanSekarang.addActionListener(e -> handleHeroBookingClick());
         heroCtaRow.add(btnPesanSekarang);
@@ -199,26 +201,20 @@ public class PaketFotoPage extends JPanel {
         heroLeft.add(Box.createVerticalStrut(18));
         heroLeft.add(heroCtaRow);
 
+        // Foto hero menjadi latar; teks dan tombol berada di atasnya.
         heroPhotoPanel = new HeroPhotoPanel();
-        heroPhotoPanel.setPreferredSize(new Dimension(440, 270));
-        heroPhotoPanel.setMinimumSize(new Dimension(300, 220));
+        heroPhotoPanel.setLayout(new GridBagLayout());
         heroPhotoPanel.loadHeroImage(HERO_IMAGE_PATH);
+        heroCard = heroPhotoPanel;
 
         GridBagConstraints hGbc = new GridBagConstraints();
-        hGbc.gridy = 0;
-        hGbc.fill = GridBagConstraints.BOTH;
-        hGbc.anchor = GridBagConstraints.CENTER;
-
-        hGbc.gridx = 0;
-        hGbc.weightx = 0.54;
-        hGbc.weighty = 1.0;
-        hGbc.insets = new Insets(0, 0, 0, 26);
+        hGbc.fill = GridBagConstraints.HORIZONTAL;
+        hGbc.weightx = 0.55;
+        hGbc.insets = new Insets(48, 44, 48, 0);
         heroCard.add(heroLeft, hGbc);
-
-        hGbc.gridx = 1;
-        hGbc.weightx = 0.46;
+        hGbc.weightx = 0.45;
         hGbc.insets = new Insets(0, 0, 0, 0);
-        heroCard.add(heroPhotoPanel, hGbc);
+        heroCard.add(Box.createGlue(), hGbc);
 
         heroSectionWrap.add(heroCard, BorderLayout.CENTER);
 
@@ -526,7 +522,6 @@ public class PaketFotoPage extends JPanel {
             ));
             updateHeroHeadlineStyle(wide ? 32 : 25);
             txtHeroDesc.setFont(StudioTheme.fontBody(wide ? 14 : 13));
-            heroPhotoPanel.setPreferredSize(wide ? new Dimension(440, 270) : new Dimension(340, 225));
 
             stepsGridPanel.setLayout(wide ? new GridLayout(1, 4, 16, 16) : new GridLayout(2, 2, 14, 14));
             footerGridPanel.setLayout(wide ? new GridLayout(1, 4, 20, 14) : new GridLayout(2, 2, 20, 16));
@@ -1020,7 +1015,7 @@ public class PaketFotoPage extends JPanel {
             StyleConstants.setFontSize(roseAttr, fontSize);
             StyleConstants.setForeground(roseAttr, StudioTheme.COLOR_DUSTY_PINK_DARK);
 
-            doc.insertString(doc.getLength(), "Booking Studio Foto Lebih ", darkAttr);
+            doc.insertString(doc.getLength(), "Booking Studio Foto\nLebih ", darkAttr);
             doc.insertString(doc.getLength(), "Mudah & Praktis", roseAttr);
         } catch (BadLocationException ignored) {
             pane.setText("Booking Studio Foto Lebih Mudah & Praktis");
@@ -1282,63 +1277,22 @@ public class PaketFotoPage extends JPanel {
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-
                 int w = getWidth();
                 int h = getHeight();
-                RoundRectangle2D clip = new RoundRectangle2D.Double(1, 1, w - 2, h - 2, 20, 20);
-                g2.setClip(clip);
-
+                g2.clip(new RoundRectangle2D.Double(0, 0, w, h, 24, 24));
+                Color cream = new Color(244, 234, 230);
                 if (state == State.LOADED && image != null) {
-                    double imgRatio = (double) image.getWidth() / image.getHeight();
-                    double boxRatio = (double) w / Math.max(h, 1);
-                    int drawW;
-                    int drawH;
-                    if (imgRatio > boxRatio) {
-                        drawH = h;
-                        drawW = (int) Math.round(h * imgRatio);
-                    } else {
-                        drawW = w;
-                        drawH = (int) Math.round(w / imgRatio);
-                    }
-                    int x = (w - drawW) / 2;
-                    int y = (h - drawH) / 2;
-                    g2.drawImage(image, x, y, drawW, drawH, null);
+                    double scale = Math.max((double) w / image.getWidth(), (double) h / image.getHeight());
+                    int dw = (int) Math.ceil(image.getWidth() * scale);
+                    int dh = (int) Math.ceil(image.getHeight() * scale);
+                    g2.drawImage(image, (w - dw) / 2, (h - dh) / 2, dw, dh, null);
+                    g2.setPaint(new java.awt.GradientPaint(w * 0.35f, 0, cream, w * 0.7f, 0,
+                            new Color(244, 234, 230, 0)));
                 } else {
-                    g2.setColor(StudioTheme.COLOR_CREAM);
-                    g2.fillRect(0, 0, w, h);
-
-                    int circleSize = 68;
-                    int cx = w / 2 - circleSize / 2;
-                    int cy = h / 2 - 52;
-                    g2.setColor(StudioTheme.COLOR_DUSTY_PINK_SOFT);
-                    g2.fillOval(cx, cy, circleSize, circleSize);
-
-                    g2.setColor(StudioTheme.COLOR_CHARCOAL);
-                    g2.setFont(StudioTheme.fontDisplay(24));
-                    FontMetrics fm = g2.getFontMetrics();
-                    g2.drawString("FS", w / 2 - fm.stringWidth("FS") / 2, cy + 42);
-
-                    g2.setColor(StudioTheme.COLOR_TEXT_DARK);
-                    g2.setFont(StudioTheme.fontHeading(15));
-                    FontMetrics fmTitle = g2.getFontMetrics();
-                    String heading = state == State.LOADING ? "Memuat Foto Studio..." : "Foto Studio Utama";
-                    g2.drawString(heading, Math.max(12, (w - fmTitle.stringWidth(heading)) / 2), cy + circleSize + 26);
-
-                    g2.setColor(StudioTheme.COLOR_TEXT_MUTED);
-                    g2.setFont(StudioTheme.fontSmall(12));
-                    FontMetrics fmSub = g2.getFontMetrics();
-                    String sub = state == State.LOADING
-                            ? "Menyiapkan tampilan terbaik untuk Anda"
-                            : "Belum ditemukan file FotoStudio/assets/hero.jpg";
-                    if (fmSub.stringWidth(sub) > w - 24 && state != State.LOADING) {
-                        sub = "Foto assets/hero.jpg belum tersedia";
-                    }
-                    g2.drawString(sub, Math.max(12, (w - fmSub.stringWidth(sub)) / 2), cy + circleSize + 46);
+                    g2.setPaint(new java.awt.GradientPaint(w * 0.4f, 0, cream, w, h,
+                            StudioTheme.COLOR_DUSTY_PINK));
                 }
-
-                g2.setClip(null);
-                g2.setColor(StudioTheme.COLOR_BORDER);
-                g2.draw(clip);
+                g2.fillRect(0, 0, w, h);
             } finally {
                 g2.dispose();
             }
