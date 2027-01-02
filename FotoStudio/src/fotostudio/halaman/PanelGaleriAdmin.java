@@ -12,17 +12,21 @@ import Interface.KonsepFotoInterface;
 import Interface.PaketFotoInterface;
 import fotostudio.komponen.CardPaket;
 import fotostudio.komponen.CardPaket.RoundedButton;
+import fotostudio.komponen.WrapLayout;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Image;
 import java.awt.Insets;
+import java.awt.Rectangle;
 import java.awt.Window;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -36,11 +40,14 @@ import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.ImageIcon;
+import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -51,14 +58,15 @@ import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.border.EmptyBorder;
 import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.plaf.basic.BasicArrowButton;
+import javax.swing.plaf.basic.BasicComboBoxUI;
+import javax.swing.plaf.basic.BasicComboPopup;
+import javax.swing.plaf.basic.ComboPopup;
 
 /**
  * Panel manajemen Galeri Foto dalam tampilan grid untuk Dashboard Admin (tema Dark Elegant).
  * Menyimpan file gambar di folder {@code uploads/galeri/} dan path relatifnya pada database
  * (bukan BLOB).
- *
- * <p><b>Keterbatasan skema:</b> Tabel {@code galeri} belum memiliki kolom {@code is_active},
- * sehingga status aktif/nonaktif belum dapat disimpan tanpa migrasi skema database.</p>
  */
 public class PanelGaleriAdmin extends JPanel {
 
@@ -70,7 +78,6 @@ public class PanelGaleriAdmin extends JPanel {
     private static final Color COLOR_PINK = new Color(0xD8, 0xA7, 0xA7);
     private static final Color COLOR_MUTED = new Color(0xAA, 0xA6, 0xA6);
     private static final Color COLOR_ERROR = new Color(0xE8, 0x7A, 0x7A);
-    private static final Color COLOR_WARN = new Color(0xE5, 0xBA, 0x6F);
 
     private final GaleriInterface galeriDao;
     private final PaketFotoInterface paketDao;
@@ -98,25 +105,21 @@ public class PanelGaleriAdmin extends JPanel {
         setBorder(new EmptyBorder(20, 24, 22, 24));
 
         // Bar filter & tombol tambah
-        JPanel topStack = new JPanel();
-        topStack.setOpaque(false);
-        topStack.setLayout(new BoxLayout(topStack, BoxLayout.Y_AXIS));
+        JPanel topBar = createCardPanel(new BorderLayout(12, 8), new EmptyBorder(12, 16, 12, 16));
 
-        JPanel topBar = createCardPanel(new BorderLayout(12, 0), new EmptyBorder(12, 16, 12, 16));
-        topBar.setAlignmentX(LEFT_ALIGNMENT);
-
-        JPanel filterLeft = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        JPanel filterLeft = new JPanel(new WrapLayout(FlowLayout.LEFT, 8, 4));
         filterLeft.setOpaque(false);
 
-        txtCari = createTextField("", 18);
+        txtCari = createTextField("", 16);
+        txtCari.setPreferredSize(new Dimension(185, 34));
+        txtCari.setMinimumSize(new Dimension(140, 34));
         txtCari.setToolTipText("Cari judul, kategori, atau deskripsi foto");
         txtCari.addActionListener(e -> muatData());
 
         cmbKategori = new JComboBox<>(new String[] { "Semua Kategori" });
-        cmbKategori.setBackground(COLOR_SIDEBAR);
-        cmbKategori.setForeground(COLOR_WHITE);
-        cmbKategori.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        cmbKategori.setPreferredSize(new Dimension(160, 32));
+        styleDarkComboBox(cmbKategori);
+        cmbKategori.setPreferredSize(new Dimension(170, 34));
+        cmbKategori.setMinimumSize(new Dimension(145, 34));
         cmbKategori.addActionListener(e -> {
             if (!busy) {
                 muatData();
@@ -138,7 +141,7 @@ public class PanelGaleriAdmin extends JPanel {
         filterLeft.add(btnCari);
         filterLeft.add(btnReset);
 
-        JPanel rightControls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 0));
+        JPanel rightControls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 10, 4));
         rightControls.setOpaque(false);
         lblInfo = new JLabel("Memuat galeri...");
         lblInfo.setFont(new Font("SansSerif", Font.PLAIN, 12));
@@ -148,29 +151,13 @@ public class PanelGaleriAdmin extends JPanel {
         rightControls.add(lblInfo);
         rightControls.add(btnTambah);
 
-        topBar.add(filterLeft, BorderLayout.WEST);
-        topBar.add(rightControls, BorderLayout.EAST);
+        JPanel rightWrap = new JPanel(new BorderLayout());
+        rightWrap.setOpaque(false);
+        rightWrap.add(rightControls, BorderLayout.NORTH);
 
-        // Info jujur keterbatasan skema aktif/nonaktif
-        JPanel notice = new JPanel(new BorderLayout());
-        notice.setBackground(new Color(0x2D, 0x26, 0x1E));
-        notice.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(COLOR_WARN, 1, true),
-                new EmptyBorder(8, 12, 8, 12)
-        ));
-        notice.setAlignmentX(LEFT_ALIGNMENT);
-        JLabel lblNotice = new JLabel(
-                "Catatan skema: Tabel galeri belum memiliki kolom is_active, sehingga tombol aktif/nonaktif "
-                        + "ditangguhkan hingga migrasi database disetujui."
-        );
-        lblNotice.setFont(new Font("SansSerif", Font.PLAIN, 11));
-        lblNotice.setForeground(COLOR_WARN);
-        notice.add(lblNotice, BorderLayout.CENTER);
-
-        topStack.add(topBar);
-        topStack.add(Box.createVerticalStrut(8));
-        topStack.add(notice);
-        add(topStack, BorderLayout.NORTH);
+        topBar.add(filterLeft, BorderLayout.CENTER);
+        topBar.add(rightWrap, BorderLayout.EAST);
+        add(topBar, BorderLayout.NORTH);
 
         // Grid foto dalam scroll pane
         gridContainer = new JPanel(new GridLayout(0, 3, 16, 16));
@@ -402,8 +389,7 @@ public class PanelGaleriAdmin extends JPanel {
                 cmbPaket.setSelectedItem(opt);
             }
         }
-        cmbPaket.setBackground(COLOR_SIDEBAR);
-        cmbPaket.setForeground(COLOR_WHITE);
+        styleDarkComboBox(cmbPaket);
 
         JComboBox<ComboOption> cmbKonsep = new JComboBox<>();
         cmbKonsep.addItem(new ComboOption(null, "-- Tidak tertaut konsep --"));
@@ -414,8 +400,7 @@ public class PanelGaleriAdmin extends JPanel {
                 cmbKonsep.setSelectedItem(opt);
             }
         }
-        cmbKonsep.setBackground(COLOR_SIDEBAR);
-        cmbKonsep.setForeground(COLOR_WHITE);
+        styleDarkComboBox(cmbKonsep);
 
         JTextField txtPath = createTextField(isEdit && existing.getGambarPath() != null ? existing.getGambarPath() : "", 24);
         txtPath.setEditable(false);
@@ -646,8 +631,82 @@ public class PanelGaleriAdmin extends JPanel {
         RoundedButton btn = new RoundedButton(text, bg, fg, COLOR_BORDER);
         btn.setHoverBackground(COLOR_PINK);
         btn.setHoverForeground(COLOR_BG);
-        btn.setPreferredSize(new Dimension(Math.max(88, text.length() * 8 + 22), 32));
+        btn.setMargin(new Insets(0, 10, 0, 10));
+        FontMetrics fm = btn.getFontMetrics(btn.getFont());
+        int textWidth = fm != null ? fm.stringWidth(text) : text.length() * 9;
+        Dimension size = new Dimension(Math.max(88, textWidth + 44), 34);
+        btn.setPreferredSize(size);
+        btn.setMinimumSize(size);
         return btn;
+    }
+
+    private <T> void styleDarkComboBox(JComboBox<T> combo) {
+        combo.setOpaque(true);
+        combo.setBackground(COLOR_SIDEBAR);
+        combo.setForeground(COLOR_WHITE);
+        combo.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        combo.setBorder(BorderFactory.createLineBorder(COLOR_BORDER, 1, true));
+        combo.setUI(new BasicComboBoxUI() {
+            @Override
+            protected JButton createArrowButton() {
+                JButton arrow = new BasicArrowButton(
+                        SwingConstants.SOUTH,
+                        COLOR_CARD,
+                        COLOR_BORDER,
+                        COLOR_PINK,
+                        COLOR_CARD
+                );
+                arrow.setBorder(BorderFactory.createMatteBorder(0, 1, 0, 0, COLOR_BORDER));
+                arrow.setFocusPainted(false);
+                return arrow;
+            }
+
+            @Override
+            public void paintCurrentValueBackground(Graphics g, Rectangle bounds, boolean hasFocus) {
+                g.setColor(COLOR_SIDEBAR);
+                g.fillRect(bounds.x, bounds.y, bounds.width, bounds.height);
+            }
+
+            @Override
+            protected ComboPopup createPopup() {
+                BasicComboPopup popup = new BasicComboPopup(comboBox) {
+                    @Override
+                    protected JScrollPane createScroller() {
+                        JScrollPane sp = super.createScroller();
+                        sp.getViewport().setBackground(COLOR_SIDEBAR);
+                        sp.setBorder(BorderFactory.createLineBorder(COLOR_BORDER, 1));
+                        return sp;
+                    }
+                };
+                popup.setBorder(BorderFactory.createLineBorder(COLOR_BORDER, 1));
+                popup.getList().setBackground(COLOR_SIDEBAR);
+                popup.getList().setForeground(COLOR_WHITE);
+                popup.getList().setSelectionBackground(COLOR_PINK);
+                popup.getList().setSelectionForeground(COLOR_BG);
+                return popup;
+            }
+        });
+        combo.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(
+                    JList<?> list, Object value, int index, boolean isSelected, boolean cellHasFocus) {
+                JLabel lbl = (JLabel) super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                lbl.setOpaque(true);
+                lbl.setFont(combo.getFont());
+                lbl.setBorder(new EmptyBorder(5, 10, 5, 10));
+                if (index == -1) {
+                    lbl.setBackground(COLOR_SIDEBAR);
+                    lbl.setForeground(COLOR_WHITE);
+                } else if (isSelected) {
+                    lbl.setBackground(COLOR_PINK);
+                    lbl.setForeground(COLOR_BG);
+                } else {
+                    lbl.setBackground(COLOR_SIDEBAR);
+                    lbl.setForeground(COLOR_WHITE);
+                }
+                return lbl;
+            }
+        });
     }
 
     private JTextField createTextField(String value, int cols) {
