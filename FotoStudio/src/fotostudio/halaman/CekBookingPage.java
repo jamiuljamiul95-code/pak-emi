@@ -155,11 +155,11 @@ public class CekBookingPage extends JPanel {
         title.setForeground(CardPaket.COLOR_DARK_TEXT);
         title.setAlignmentX(LEFT_ALIGNMENT);
 
-        JTextArea subtitle = createWrappedArea(
-                "Masukkan kode booking dan nomor HP yang digunakan saat memesan untuk melihat status atau melanjutkan pembayaran DP.",
-                new Font("SansSerif", Font.PLAIN, 14),
-                CardPaket.COLOR_MUTED_TEXT
-        );
+        JLabel subtitle = new JLabel("Masukkan kode booking dan nomor HP yang dipakai saat memesan.");
+        subtitle.setFont(new Font("SansSerif", Font.PLAIN, 14));
+        subtitle.setForeground(CardPaket.COLOR_MUTED_TEXT);
+        title.setAlignmentX(CENTER_ALIGNMENT);
+        subtitle.setAlignmentX(CENTER_ALIGNMENT);
 
         intro.add(title);
         intro.add(Box.createVerticalStrut(4));
@@ -174,7 +174,6 @@ public class CekBookingPage extends JPanel {
         JPanel backWrap = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 4));
         backWrap.setOpaque(false);
         backWrap.add(btnKembali);
-        introRow.add(backWrap, BorderLayout.EAST);
 
         content.add(introRow, BorderLayout.NORTH);
 
@@ -226,7 +225,8 @@ public class CekBookingPage extends JPanel {
         gbc.weightx = 0.42;
         searchCard.add(txtNoHp, gbc);
 
-        btnCari = new RoundedButton("Cari Booking", CardPaket.COLOR_DUSTY_PINK, CardPaket.COLOR_DARK_TEXT, CardPaket.COLOR_DUSTY_PINK);
+        btnCari = new RoundedButton("Cari Booking", StudioTheme.COLOR_CHARCOAL, Color.WHITE, StudioTheme.COLOR_CHARCOAL);
+        btnCari.setArc(40);
         btnCari.setHoverBackground(CardPaket.COLOR_DUSTY_PINK_DARK);
         btnCari.setHoverForeground(Color.WHITE);
         btnCari.setPreferredSize(new Dimension(150, 40));
@@ -262,6 +262,21 @@ public class CekBookingPage extends JPanel {
         topAlign.setOpaque(false);
         topAlign.add(centerStack, BorderLayout.NORTH);
         content.add(topAlign, BorderLayout.CENTER);
+
+        JLabel bantuan = new JLabel("Lupa kode booking? Hubungi studio lewat WhatsApp.", JLabel.CENTER);
+        bantuan.setFont(new Font("SansSerif", Font.PLAIN, 12));
+        bantuan.setForeground(CardPaket.COLOR_MUTED_TEXT);
+        content.add(bantuan, BorderLayout.SOUTH);
+
+        // Kolom isi tetap di tengah, maksimal sekitar 860 px.
+        content.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                int sisi = Math.max(28, (content.getWidth() - 860) / 2);
+                content.setBorder(new EmptyBorder(40, sisi, 30, sisi));
+                content.revalidate();
+            }
+        });
 
         scrollPane = new JScrollPane(content);
         scrollPane.setBorder(null);

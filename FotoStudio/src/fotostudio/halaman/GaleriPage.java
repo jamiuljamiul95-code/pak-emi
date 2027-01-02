@@ -88,6 +88,7 @@ public class GaleriPage extends JPanel {
     private final Runnable onBack;
 
     private final JComboBox<String> cmbKategori;
+    private final JPanel pilKategori = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
     private final JTextField txtCari;
     private final RoundedButton btnCari;
     private final RoundedButton btnSemua;
@@ -168,6 +169,8 @@ public class GaleriPage extends JPanel {
         JPanel filterBar = StudioTheme.createCardPanel(new WrapLayout(FlowLayout.LEFT, 10, 6), new Insets(8, 12, 8, 12));
         filterBar.setAlignmentX(LEFT_ALIGNMENT);
 
+        pilKategori.setOpaque(false);
+
         JLabel lblFilter = new JLabel("Kategori:");
         lblFilter.setFont(StudioTheme.fontBodyBold(13));
         lblFilter.setForeground(StudioTheme.COLOR_TEXT_DARK);
@@ -215,15 +218,11 @@ public class GaleriPage extends JPanel {
         btnKembali.addActionListener(e -> kembali());
         btnKembali.setVisible(onBack != null || hostFrame != null);
 
-        filterBar.add(lblFilter);
-        filterBar.add(cmbKategori);
-        filterBar.add(lblCari);
+        filterBar.add(pilKategori);
+        filterBar.add(Box.createHorizontalStrut(16));
         filterBar.add(txtCari);
         filterBar.add(btnCari);
-        filterBar.add(btnSemua);
-        filterBar.add(btnRefresh);
         filterBar.add(lblStatus);
-        filterBar.add(btnKembali);
 
         topStack.add(introCard);
         topStack.add(Box.createVerticalStrut(14));
@@ -249,17 +248,6 @@ public class GaleriPage extends JPanel {
         });
         add(scrollPane, BorderLayout.CENTER);
 
-        // === 3. Footer Ringan Galeri ===
-        JPanel footer = new JPanel(new FlowLayout(FlowLayout.CENTER, 8, 8));
-        footer.setBackground(StudioTheme.COLOR_CREAM);
-        footer.setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, StudioTheme.COLOR_BORDER));
-        JLabel footerText = new JLabel(
-                "FotoStudio  •  Akses galeri terbuka tanpa login  •  Menampilkan seluruh foto tersedia di galeri"
-        );
-        footerText.setFont(StudioTheme.fontSmall(12));
-        footerText.setForeground(StudioTheme.COLOR_TEXT_MUTED);
-        footer.add(footerText);
-        add(footer, BorderLayout.SOUTH);
 
         addComponentListener(new ComponentAdapter() {
             @Override
@@ -390,6 +378,26 @@ public class GaleriPage extends JPanel {
         repaint();
     }
 
+    /** Tombol pil per kategori; combo tetap menyimpan pilihan aktif. */
+    private void susunPilKategori() {
+        pilKategori.removeAll();
+        for (int i = 0; i < cmbKategori.getItemCount(); i++) {
+            String nama = cmbKategori.getItemAt(i);
+            boolean aktif = i == cmbKategori.getSelectedIndex();
+            java.awt.Color latar = aktif ? StudioTheme.COLOR_CHARCOAL : StudioTheme.COLOR_CREAM;
+            java.awt.Color teks = aktif ? java.awt.Color.WHITE : StudioTheme.COLOR_TEXT_DARK;
+            RoundedButton pil = new RoundedButton(nama, latar, teks, latar);
+            pil.setArc(34);
+            pil.setHoverBackground(StudioTheme.COLOR_DUSTY_PINK);
+            pil.setHoverForeground(StudioTheme.COLOR_TEXT_DARK);
+            pil.setPreferredSize(new Dimension(pil.getFontMetrics(pil.getFont()).stringWidth(nama) + 48, 34));
+            pil.addActionListener(e -> cmbKategori.setSelectedItem(nama));
+            pilKategori.add(pil);
+        }
+        pilKategori.revalidate();
+        pilKategori.repaint();
+    }
+
     private void updateCategoryOptions(List<String> kategoriList, String selected) {
         updatingCombo = true;
         try {
@@ -407,6 +415,7 @@ public class GaleriPage extends JPanel {
             if (cmbKategori.getSelectedIndex() < 0) {
                 cmbKategori.setSelectedIndex(0);
             }
+            susunPilKategori();
         } finally {
             updatingCombo = false;
         }
