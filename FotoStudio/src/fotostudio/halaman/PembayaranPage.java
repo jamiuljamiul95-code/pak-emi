@@ -458,8 +458,6 @@ public class PembayaranPage extends JFrame {
         actions.setOpaque(false);
         actions.setAlignmentX(LEFT_ALIGNMENT);
 
-        boolean fromCekBooking = (halamanDaftarPaket instanceof MainFrame mf
-&& MainFrame.CARD_CEK_BOOKING.equals(mf.getCurrentCard()));
         String labelSelesai = fromCekBooking
                 ? "Kembali ke Cek Booking"
                 : "Kembali ke Daftar Paket";
